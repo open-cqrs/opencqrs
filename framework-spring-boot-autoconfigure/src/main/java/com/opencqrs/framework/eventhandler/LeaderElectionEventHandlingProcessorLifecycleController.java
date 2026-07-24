@@ -1,7 +1,6 @@
 /* Copyright (C) 2025 OpenCQRS and contributors */
 package com.opencqrs.framework.eventhandler;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
@@ -34,9 +33,19 @@ class LeaderElectionEventHandlingProcessorLifecycleController extends AbstractCa
     @Override
     public void onGranted(Context ctx) {
         log.info(() -> "leadership granted for " + eventHandlingProcessor.eventProcessorForLogs() + ": " + ctx);
-        CompletableFuture.runAsync(() -> {
+        Future<?> started;
+        try {
+            started = eventHandlingProcessor.start();
+        } catch (IllegalStateException e) {
+            log.log(
+                    Level.WARNING,
+                    eventHandlingProcessor.eventProcessorForLogs() + " could not be started, yielding leadership",
+                    e);
+            ctx.yield();
+            return;
+        }
+        Thread.ofVirtual().start(() -> {
             try {
-                Future<?> started = eventHandlingProcessor.start();
                 started.get();
             } catch (ExecutionException | InterruptedException e) {
                 log.log(Level.INFO, eventHandlingProcessor.eventProcessorForLogs() + " prematurely terminated", e);
