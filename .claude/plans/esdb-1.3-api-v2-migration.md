@@ -2,13 +2,13 @@
 
 Quellen: Migration Guide und Referenzen zu write/read/observe/preconditions, Code auf `esdb_1_3`, PR #91 (upstream `open-cqrs/opencqrs`, inzwischen gemerged), OpenAPI-Spec aus einem 1.3.0-Container. V1 wird ab 1.3 als deprecated markiert und bis 31.01.2027 unterstützt.
 
-Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde stehen nummeriert (E1–E59) in `esdb-1.3-api-v2-migration-decisions.md`, die Verweise `(E…)` unten zeigen darauf.
+Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde stehen nummeriert (E1–E59) in `esdb-1.3-api-v2-migration-decisions.md`, die Verweise `(E…)` unten zeigen darauf. Nachtrag vom 25.12.2026 nach dem detaillierten Umsetzungsplan: E60–E63.
 
 ## Leitlinien (aus der Klärungsrunde)
 - **Strenger Client:** Der Client ist ein Client für die ESDB und so streng wie möglich, um alles Unerwartete zu erkennen (E4, E5).
 - **Trennung Client/Framework:** Der Client ist streng gegenüber der ESDB, was das Framework daraus macht, ist eine eigene Entscheidung (E5).
 - **Vollständiger Client:** Der Client deckt die ESDB-API ab, das Framework nutzt nur die Teile, die es braucht (E16). „Vollständig“ beschreibt das Ziel, nicht den Umfang dieses PRs (E30).
-- **Eigene Exception-Hierarchie:** Client und Framework werfen nur eigene Exceptions, keine Java-Plattform-Exceptions (E18). Ausnahme: Konstruktor-Validierung, solange noch kein Client existiert (E21).
+- **Eigene Exception-Hierarchie:** Client und Framework werfen nur eigene Exceptions, keine Java-Plattform-Exceptions (E18). Ausnahme: Konstruktor-Validierung, solange noch kein Client existiert (E21). Plattform-Exceptions beim Bauen oder Senden eines Requests werden zu `ConfigurationException` (E61).
 
 ## 0. Voraussetzungen und Basis
 - PR #91 ist in `upstream/main` gemerged (`bd78e24`, `1d31187`), `esdb_1_3` ist darauf rebased. Wir bauen darauf auf: `HttpRequestErrorHandler` hat dann `handle(request)` (String) und `handle(request, Consumer<String> lineHandler)` (Zeilen auf dem aufrufenden Thread), `Util` entfällt. Das neue Stream-Protokoll setzt genau dort auf, `Consumer` wird zu `Predicate` (Gruppe 2).
@@ -19,7 +19,8 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 ## 1. Transport: Routen, HTTP-Methoden, Header
 - Pfade werden zu `/api/v2/{data|system}/...`, z. B. `verify-api-token` → `system/verify-token`. Die Pfade bleiben als Strings in den jeweiligen Methoden, solange sie nicht doppelt vorkommen.
 - Basispfad-Korrektur, Teil der Migration als eigener Commit (E2): Heute verwirft `serverUri.resolve("/api/...")` einen Basispfad (z. B. `https://host/esdb/`). Künftig normalisiert der Konstruktor `serverUri` auf einen Pfad mit `/` am Ende, und die Routen werden relativ aufgelöst (`resolve("api/v2/...")`). Dazu ein Test mit Basispfad.
-- Validierung im Konstruktor (E3, E21): Ein `serverUri` mit Query oder Fragment, ohne Schema/Host oder nicht absolut wird mit `IllegalArgumentException` abgelehnt (keine `ConfigurationException`, es gibt noch keinen Client). Zwei Testfälle neben dem Basispfad-Test.
+- Validierung im Konstruktor (E3, E21, E60): Ein `serverUri` mit Query oder Fragment, ohne Schema/Host, mit einem anderen Schema als `http`/`https` oder nicht absolut wird mit `IllegalArgumentException` abgelehnt (keine `ConfigurationException`, es gibt noch keinen Client). Zwei Testfälle neben dem Basispfad-Test.
+- Neue `ClientException.ConfigurationException` (E61, Commit 6a): Der JDK-`HttpClient` wirft beim Bauen eines Requests `IllegalArgumentException`, wenn das API-Token kein gültiger HTTP-Header-Wert ist (z. B. Zeilenumbruch), und beim Senden, wenn er den Request ablehnt. Beides wird zu `ConfigurationException`. Beim Token ohne Cause, weil die JDK-Meldung den ganzen Header-Wert und damit das Token enthält. Das Schema kann beim Request nicht mehr scheitern, das prüft der Konstruktor (E60).
 - Kein Doku-Hinweis zu Proxies und `QUERY`, das ist Aufgabe der ESDB-Doku.
 - Lesende Routen nutzen `QUERY` statt `POST` (read/observe/query/read-subjects), über `HttpRequest.Builder.method("QUERY", …)`.
 - `Content-Type: application/json` wird nur bei Requests mit Body geprüft. Im Container bestätigt: Der Header bei Requests ohne Body schadet nicht (GET health, POST verify-token → 200), `newJsonRequest` muss also nicht aufgeteilt werden. `charset=utf-8` wird akzeptiert.
@@ -63,6 +64,7 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 - Grund für die transiente Liste: Eine `NonTransientException` beim `observe` beendet den `EventHandlingProcessor` endgültig, ein ESDB-Neustart oder eine Wiederherstellung darf das nicht auslösen.
 - `ProtocolException` → `NonTransientException("protocol error")`, eigener catch-Block (E12). Damit stoppt observe bei einem unbekannten Item-Typ endgültig, das ist gewollt (E5, E13).
 - `InvalidUsageException` → `NonTransientException` wie bisher (E19).
+- `ConfigurationException` → `NonTransientException("invalid client configuration")`, eigener catch-Block (E62, Commit 6a).
 - HTTP-Status: Die 409-Regel entfällt (409 → Default-Zweig, `NonTransientException`) (E23). 429 wird transient, ohne `Retry-After` auszuwerten (E24). Alles andere bleibt wie bisher (408 und 5xx transient, übrige 4xx nicht transient).
 
 ### `CommandRouter` (Commit 7, Teil dieses PRs, E27)
@@ -84,7 +86,7 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 
 ## 5. read-events und observe-events
 - Optionen bleiben fachlich gleich. Prüfung siehe Gruppe 3 (nur noch der Slot-Konflikt im Marshaller).
-- `IfEventIsMissing.WAIT_FOR_EVENT` für observe kommt als eigener Commit 3 (E29). Im Container bestätigt: observe mit `wait-for-event` wartet und sendet Heartbeats, read mit `wait-for-event` antwortet mit HTTP 200 + `error` (`if-event-is-missing-unknown`) → `RequestProcessingException`. `READ_NOTHING` bei observe lehnt ESDB selbst ab (HTTP 400, Schema). Integrationstest für observe: das erwartete Event schreiben, dann muss es ankommen.
+- `IfEventIsMissing.WAIT_FOR_EVENT` für observe kommt als eigener Commit 3 (E29). Im Container bestätigt: observe mit `wait-for-event` wartet und sendet Heartbeats, read mit `wait-for-event` antwortet mit HTTP 200 + `error` (`if-event-is-missing-unknown`) → `RequestProcessingException`. `READ_NOTHING` bei observe lehnt ESDB selbst ab, unter V1 mit HTTP 400 (Schema), unter V2 mit HTTP 200 + `error` (`if-event-is-missing-unknown`, `details.value = "read-nothing"`) → `RequestProcessingException` (im Container bestätigt, 23.12.2026). Integrationstest für observe: das erwartete Event schreiben, dann muss es ankommen.
 - Im Container bestätigt (1.3.0, V2, 3 von 3 Läufen): Beim geordneten Herunterfahren (SIGTERM) sendet observe `{"type":"error","data":{"code":"https://docs.eventsourcingdb.io/errors/server-shutting-down",…}}`, danach endet der Stream ohne `end`. Unter V1 kam ein `error`-Item, das unser Parser nicht kennt → `NonTransientException` → der `EventHandlingProcessor` endet bei jedem ESDB-Neustart (bestehender Bug, die Migration behebt ihn).
 - read: Erfolg nur bei `end`. observe: kein `end`, Abbruch über error-Item oder Verbindungsende. Die Reconnect-Logik in `EventHandlingProcessor` (Stand nach #91) bleibt im Kern gleich.
 - Kein Puffern bei read und query (E40): Bereits an den Consumer übergebene Items bleiben übergeben. Javadoc jeder Consumer-Methode ergänzen: „Items passed to the consumer before an exception remain delivered; the result may be incomplete.“ `read(subject, options)` mit `List`-Ergebnis liefert bei einer Exception kein Teilergebnis.
@@ -103,7 +105,7 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 - Verhaltensänderung: Unter `RECURSIVE` führt jeder parallele Write im Teilbaum zu einer `ConcurrencyException`. Das entspricht der Doku, kommt aber in die Release Notes. Wer das alte Verhalten will, nimmt `LOCAL`.
 - Präfix-Filter `subject.startsWith(command.getSubject())` (`CommandRouter.java:276`, einziges Vorkommen): Er fällt mit dem neuen RECURSIVE-Zweig weg, damit erledigt sich auch die echte Hierarchieprüfung.
 - Caching: Der Vertrag von `StateRebuildingCache` bleibt gleich. Wichtig: Die Event-ID muss aus `fromCacheMerged.eventId()` kommen, nicht aus dem lokalen `latestSourcedId`, denn der Cache darf bei parallelen Merges einen neueren Wert liefern, und Instanz und ID müssen zusammenpassen. `sourcedSubjectIds` wird weiter gebraucht (Vorabprüfung der SubjectCondition, `LOCAL`). Javadoc von `CacheValue.sourcedSubjectIds` anpassen.
-- Doku: Die Warnung „Consistency Boundary Limitations“ in `command_handler/index.md` entfernen und die Liste der Preconditions (ab Zeile 101) für RECURSIVE neu beschreiben.
+- Doku: Vom Warnblock „Consistency Boundary Limitations“ in `command_handler/index.md` den ersten Absatz entfernen (keine rekursive Konsistenzgrenze, Beispiel `/books/4711/copies/1` und `/copies/2`). Der zweite Absatz (veraltete Read-Model-Daten) bleibt wörtlich als eigene Warnung „Out-dated Read Model Data“ (E63). Die Liste der Preconditions (ab Zeile 101) für RECURSIVE neu beschreiben.
 
 ## 7. read-subjects
 - `baseSubject` → `subject`, `QUERY` statt `POST`. Ohne `recursive: true` kommt nur noch das Subject selbst zurück.
@@ -122,7 +124,7 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 - Falscher `data.type` bei HTTP 200 in `ping()`/`authenticate()` → `ProtocolException` statt bisher `HttpClientException(…, 200)` (E14). Javadoc beider Methoden korrigieren, Release Notes.
 - health: `GET system/health` (laut Spec auch `QUERY`). Keine Hülle, `{status, checks}` wie bisher, Content-Type `application/health+json`.
   - Laut Spec 1.3.0: 503 = „The health of the server fails, or the server is shutting down, in which case the body is not in the health-check format“.
-  - Bei 503 versucht `health()`, den Body als `Health` zu lesen, und gibt `Health(fail, checks)` zurück. Gelingt das nicht, folgt `HttpServerException` mit dem Original-Body wie bisher (E42).
+  - Bei 503 versucht `health()`, den Body als `Health` zu lesen, und gibt `Health(fail, checks)` zurück, unabhängig vom `status` im Report. Gelingt das nicht, folgt `HttpServerException` mit dem Original-Body wie bisher (E42).
   - Ein Body gilt nur als Health-Report, wenn `status` vorhanden und `pass`/`warn`/`fail` ist. Bei 503 sonst `HttpServerException`, bei 200 sonst `MarshallingException` (E43).
   - Der `fail`-Zweig im `EsdbHealthIndicator` wird damit erreicht, Spring meldet `DOWN` mit Checks.
   - Unit-Tests: 503-Report, 503-Shutdown-Body, 200 ohne `status`.
@@ -138,8 +140,8 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 ## 11. Tests und Doku
 - Die Migration wird in einzelnen Commits umgesetzt und bei Bedarf später gesquasht, Reihenfolge siehe Gruppe 12.
 - Version: `esdb.version` 1.2.0 → 1.3.0 in `settings.gradle.kts` (steuert Testcontainer und Badge), `example-application/docker-compose.yml`, `mkdocs/mkdocs.yml` (`custom.esdb_version`).
-- Unit-Tests neu: Item-Verarbeitung (Gruppe 2, inkl. `ProtocolException`-Fälle), `ErrorCode.fromUrl` (bekannt/UNKNOWN mit Original-String), Auflösen der Indizes in `RequestProcessingException` (gültig, außerhalb der Liste, fehlend bei `precondition-violated`), Basispfad-Auflösung und URI-Validierung (Gruppe 1), Slot-Konflikt im Marshaller (Gruppe 3), Health (Gruppe 9), ping/authenticate mit falschem `data.type`.
-- Unit-Tests anpassen: `HttpRequestErrorHandlerTest` (Predicate statt Consumer), `ClientRequestErrorMapperTest` (409 → `NonTransientException`, 429 transient, `RequestProcessingException` transient/nicht transient/Precondition, `ProtocolException` → `NonTransientException`, `InvalidUsageException` bleibt), CommandRouter-Tests (SubjectCondition zuerst, Mapping auf `CommandSubject…Exception`, Event-Preconditions nicht mehr in `additionalPreconditions`).
+- Unit-Tests neu: Item-Verarbeitung (Gruppe 2, inkl. `ProtocolException`-Fälle), `ErrorCode.fromUrl` (bekannt/UNKNOWN mit Original-String), Auflösen der Indizes in `RequestProcessingException` (gültig, außerhalb der Liste, fehlend bei `precondition-violated`), Basispfad-Auflösung und URI-Validierung (Gruppe 1), ungültiges API-Token und `IllegalArgumentException` aus `HttpClient.send` → `ConfigurationException` (Gruppe 1), Slot-Konflikt im Marshaller (Gruppe 3), Health (Gruppe 9), ping/authenticate mit falschem `data.type`.
+- Unit-Tests anpassen: `HttpRequestErrorHandlerTest` (Predicate statt Consumer), `ClientRequestErrorMapperTest` (409 → `NonTransientException`, 429 transient, `RequestProcessingException` transient/nicht transient/Precondition, `ProtocolException` → `NonTransientException`, `ConfigurationException` → `NonTransientException`, `InvalidUsageException` bleibt), CommandRouter-Tests (SubjectCondition zuerst, Mapping auf `CommandSubject…Exception`, Event-Preconditions nicht mehr in `additionalPreconditions`).
 - `EsdbClientIntegrationTest` gegen 1.3.0: Fehlerfälle von HTTP-Status auf `RequestProcessingException` umstellen, Tests zu unzulässigen Optionen auf ESDB-Fehler umstellen, Tests zu `EventQueryErrorHandler` entfernen bzw. auf Abbruch umstellen, Heartbeat-Test (`:397`) auf `ResponseItem`, `WAIT_FOR_EVENT` bei observe.
 - Regressionstest A, observe beim Herunterfahren der ESDB:
   - (1) Client-Integrationstest mit eigenem, nicht geteiltem ESDB-Container. `observe` läuft in einem Hintergrund-Thread, nach dem ersten Event wird der Container geordnet gestoppt (`getDockerClient().stopContainerCmd(…)`, SIGTERM, nicht `container.stop()`). Erwartet: `RequestProcessingException` mit `SERVER_SHUTTING_DOWN`. Im Container per curl reproduziert (3/3), also deterministisch.
@@ -149,7 +151,7 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 - Regressionstest B, SubjectCondition-Verstoß beim Schreiben:
   - (1) `CommandRouterTest` (Mocks), parametrisiert über PRISTINE/EXISTS: Die erste Precondition beim `publish` ist die der SubjectCondition. Wirft `publish` eine `ConcurrencyException` mit genau dieser Precondition → `CommandSubjectAlreadyExists`/`DoesNotExistException` mit der `ConcurrencyException` als Cause. Mit einer anderen Precondition bleibt es `ConcurrencyException`. Abgedeckt für `SourcingMode.NONE` und eine PRISTINE-Race mit `LOCAL` (Sourcing sieht ein leeres Subject).
   - (2) Framework-Integrationstest gegen echte ESDB: `SourcingMode.NONE` + PRISTINE, dasselbe Subject zweimal → beim zweiten Mal `CommandSubjectAlreadyExistsException` (bisher `ConcurrencyException`). `SourcingMode.NONE` + EXISTS auf einem neuen Subject → `CommandSubjectDoesNotExistException`.
-- Doku `reference/exceptions`: Diagramm und Tabellen (+`RequestProcessingException`, +`ProtocolException`, `InvalidUsageException` bleibt mit neuer Bedeutung), Mapping-Liste (409 raus, 429, Codes und `ProtocolException` rein).
+- Doku `reference/exceptions`: Diagramm und Tabellen (+`RequestProcessingException`, +`ProtocolException`, +`ConfigurationException`, `InvalidUsageException` bleibt mit neuer Bedeutung), Mapping-Liste (409 raus, 429, Codes, `ProtocolException` und `ConfigurationException` rein).
 - Doku `reference/core_components/esdb_client`: neuer Abschnitt „Compatibility“ vor „Configuration“ (E45, E46). Inhalt: Mindestversion ESDB 1.3, getestet gegen `{{ custom.esdb_version }}`, der Client prüft das Protokoll streng, neuere ESDB-Versionen können ein OpenCQRS-Update erfordern. Kein Link aus Tutorial 01, Tutorials bleiben in sich geschlossen (E47).
 - Doku `command_handler`: Ab Zeile 98 die Reihenfolge der Preconditions (SubjectCondition zuerst) und die Exception beim Verstoß gegen die SubjectCondition beim Schreiben beschreiben.
 - Tutorials: `01_setup` Ping-curl auf `/api/v2/system/ping` (der Text „yields OK“ ist veraltet). `02_command_handling` read-curl auf `QUERY /api/v2/data/read-events`, **`Content-Type: application/json` ergänzen** (sonst 400), und die Beispielausgabe (noch im sehr alten `item`-Format) durch das V2-Format ersetzen.
@@ -159,30 +161,60 @@ Stand: nach der Klärungsrunde vom 23.12.2026. Alle Entscheidungen dieser Runde 
 ## 12. Reihenfolge der Commits
 Jeder Commit kompiliert und ist gegen ESDB 1.3.0 grün (V1 läuft in 1.3 noch parallel). Bei Bedarf wird später gesquasht.
 1. `chore`: `esdb.version` 1.2.0 → 1.3.0 (`settings.gradle.kts`, `docker-compose.yml`, `mkdocs.yml`). Noch mit V1, Tests laufen unverändert. Danach PR #110 umbenennen und Beschreibung neu schreiben (E57).
-2. `fix(client)`: Basispfad im `serverUri` erhalten, relative Auflösung der Routen, URI-Validierung mit `IllegalArgumentException`, Tests (noch V1-Pfade).
+2. `fix(client)`: Basispfad im `serverUri` erhalten, relative Auflösung der Routen, URI-Validierung inkl. Schema mit `IllegalArgumentException` (E60), Tests (noch V1-Pfade).
 3. `feat(client)`: `IfEventIsMissing.WAIT_FOR_EVENT` für observe (geht schon mit V1).
 4. `refactor(client)`: `HttpRequestErrorHandler.handle(request, Predicate<String>)`, Lesen auf Anfrage beenden. Verhalten unverändert, Test angepasst.
 5. `feat(client)`: `ErrorCode` mit `fromUrl`, `ClientException.RequestProcessingException` mit Auflösung der Indizes und `ClientException.ProtocolException`, plus Unit-Tests. Nur neue Typen, noch nicht verwendet.
 5a. `fix(client)`: Slot-Konflikt-Prüfung in den Marshaller (höchstens eine Option pro Slot → `InvalidUsageException`), deckt auch doppelte Optionen desselben Typs ab, die bisher stillschweigend verloren gingen. Teil (a) bleibt vorerst in `checkValidOptions` (E44).
 6. `feat!`: Umstellung auf die V2-API (Client und `ClientRequestErrorMapper`). Routen/`QUERY`, `ResponseItem`-SPI und Item-Verarbeitung mit `ProtocolException`, write als Stream, `end`/heartbeat/error, Auflösung der Indizes, `readSubjects` rekursiv, ping/verify-token (inkl. `ProtocolException`), health 503, `query(EventQuery, EventQueryRowHandler)`, `Event` entkoppelt, `checkValidOptions` Teil (a)/`EventQueryErrorHandler`/`EventQueryProcessingError` entfallen. Im selben Commit, damit alles grün bleibt: `ClientRequestErrorMapper` (409 raus, 429, Codes transient/nicht transient, `ProtocolException`, `ConcurrencyException` mit Pflicht-Precondition). Tests: Client-Integrationstests, Item-Verarbeitung, Mapper, Health, Regressionstest A.
+6a. `fix(client)`: `ClientException.ConfigurationException` für unbrauchbares API-Token und `IllegalArgumentException` aus `HttpClient.send`, Mapping auf `NonTransientException` (E61, E62). Unit-Tests.
 7. `fix(framework)`: Die SubjectCondition-Precondition steht im `CommandRouter` an erster Stelle, ihre Verletzung wird zu `CommandSubjectAlreadyExists`/`DoesNotExistException`, das doppelte `SubjectIsPristine` und die doppelten Event-Preconditions werden bereinigt. Regressionstest B.
 8. `docs`: `reference/exceptions`, `reference/core_components/esdb_client` (Compatibility), `command_handler` (Preconditions/SubjectCondition), Tutorials 01/02 (V2-curl mit Content-Type, Beispielausgabe), Javadoc-Hinweise zu nicht gepufferten Consumern, falls nicht schon in Commit 6.
-9. `feat!`: rekursive Preconditions (Gruppe 6), also Client-API mit `recursive` und deprecated Convenience-Konstruktoren, Marshaller, `CommandRouter` bei RECURSIVE mit einer rekursiven Precondition, Präfix-Filter entfällt, Umstellung des eigenen Codes auf explizite Konstruktoren, Cache-Javadoc, Doku (Warnung entfernen) und Tests.
+9. `feat!`: rekursive Preconditions (Gruppe 6), also Client-API mit `recursive` und deprecated Convenience-Konstruktoren, Marshaller, `CommandRouter` bei RECURSIVE mit einer rekursiven Precondition, Präfix-Filter entfällt, Umstellung des eigenen Codes auf explizite Konstruktoren, Cache-Javadoc, Doku (erster Absatz der Warnung entfällt, zweiter bleibt als „Out-dated Read Model Data“, E63) und Tests.
 
 ## 13. Release Notes (Sammlung für die PR-Beschreibung)
-- Mindestversion ESDB 1.3. OpenCQRS unterstützt die ESDB-Versionen, gegen die es getestet ist, neuere ESDB-Versionen können ein OpenCQRS-Update erfordern (E45).
-- Marshaller-SPI: `ResponseItem` statt `ResponseElement`/`QueryResponseElement`, `Event` implementiert kein Marshaller-Interface mehr.
-- Neue Exceptions `RequestProcessingException` und `ProtocolException`. `InvalidUsageException` nur noch für lokal erkennbare Fehlbenutzung (Slot-Konflikte), unzulässige Optionen meldet ESDB.
-- `query()`-Signatur, `EventQueryErrorHandler`/`EventQueryProcessingError` entfallen, nicht wandelbare Rows brechen ab.
-- `ping()`/`authenticate()` werfen bei unerwarteter Antwort `ProtocolException` statt `HttpClientException(…, 200)`.
-- `health()` liefert bei 503 mit Health-Report `Health(fail, …)` statt einer Exception.
-- Wert von `EVENT_TYPE_API_TOKEN_VERIFIED`.
-- Exception-Mapping: `RequestProcessingException` statt HTTP-Status, 409 nicht mehr `ConcurrencyException`, 429 transient, `ProtocolException` nicht transient.
-- `ConcurrencyException`: neuer Konstruktor mit Pflicht-Precondition, `getViolatedPrecondition()`.
-- SubjectCondition-Verstöße, die ESDB beim Schreiben erkennt (`SourcingMode.NONE`, PRISTINE-Races), werfen jetzt `CommandSubjectAlreadyExists`/`DoesNotExistException` (nicht transient) statt `ConcurrencyException` (transient). Retry-Policies wiederholen sie nicht mehr (E56).
-- Precondition-Records mit `recursive`-Komponente (Record-Patterns brechen), Konstruktoren ohne `recursive` sind deprecated for removal.
-- Strengere Konsistenzgrenze bei `SourcingMode.RECURSIVE` (jeder parallele Write im Teilbaum → `ConcurrencyException`), altes Verhalten über `LOCAL`.
-- Offen: Versionsnummer des Releases (3.0.0 oder 2.1.0) ist nicht entschieden (E36).
+Gegliedert wie das PR-Gerüst aus Schritt 1 (Compatibility, Breaking changes, Behavior changes, New features, Fixes, Example application). In Klammern der Commit.
+
+Compatibility:
+- Mindestversion ESDB 1.3. OpenCQRS unterstützt die ESDB-Versionen, gegen die es getestet ist, neuere ESDB-Versionen können ein OpenCQRS-Update erfordern (E45) (6).
+- Getestet gegen ESDB 1.3.0 (Testcontainers, Beispielanwendung, Doku) (1).
+
+Breaking changes:
+- Marshaller-SPI: `ResponseItem` statt `ResponseElement`/`QueryResponseElement`, `Event` implementiert kein Marshaller-Interface mehr (6).
+- Neue Exceptions `RequestProcessingException` und `ProtocolException`. `InvalidUsageException` nur noch für lokal erkennbare Fehlbenutzung (Slot-Konflikte), unzulässige Optionen meldet ESDB (6).
+- `query()`-Signatur, `EventQueryErrorHandler`/`EventQueryProcessingError` entfallen, nicht wandelbare Rows brechen ab (6).
+- `ping()`/`authenticate()` werfen bei unerwarteter Antwort `ProtocolException` statt `HttpClientException(…, 200)` (6).
+- Wert von `EVENT_TYPE_API_TOKEN_VERIFIED` (6).
+- Exception-Mapping: `RequestProcessingException` statt HTTP-Status, 409 nicht mehr `ConcurrencyException`, 429 transient, `ProtocolException` nicht transient (6).
+- `ConcurrencyException`: neuer Konstruktor mit Pflicht-Precondition, `getViolatedPrecondition()` (6).
+- `IfEventIsMissing` hat die neue Konstante `WAIT_FOR_EVENT`, erschöpfende `switch`-Ausdrücke über das Enum im Nutzer-Code brauchen einen Zweig dafür (3).
+- Precondition-Records mit `recursive`-Komponente (Record-Patterns brechen), Konstruktoren ohne `recursive` sind deprecated for removal (9).
+
+Behavior changes:
+- Ein ungültiger Server-URI (nicht absolut, Schema nicht `http`/`https`, ohne Host, mit Query oder Fragment) führt im Konstruktor von `EsdbClient` zu `IllegalArgumentException`, mit Spring Boot startet die Anwendung nicht. Konfigurationen, die sich auf das Verwerfen des Pfads verlassen haben, bekommen jetzt HTTP 404 (2).
+- Eigene `Marshaller`-Implementierungen müssen den Slot-Konflikt in `toReadOrObserveEventsRequest` selbst prüfen, `EsdbClient` prüft Kombinationen nicht mehr. Die Meldung bei Inclusive + Exclusive ändert sich (5a).
+- `health()` liefert bei 503 mit Health-Report `Health(fail, …)` statt einer Exception (6).
+- read, observe und query puffern nicht: Bereits an den Consumer übergebene Items bleiben übergeben. write liefert die Events erst nach vollständiger Bestätigung, inklusive `hash` (6).
+- `EsdbClient` wirft die neue `ConfigurationException` statt der `IllegalArgumentException` des JDK, wenn sich mit seiner Konfiguration kein Request bauen oder senden lässt (z. B. API-Token mit Zeilenumbruch). Die Exception enthält das Token nicht. Das Framework bildet sie auf `NonTransientException` ab (6a).
+- SubjectCondition-Verstöße, die ESDB beim Schreiben erkennt (`SourcingMode.NONE`, PRISTINE-Races), werfen jetzt `CommandSubjectAlreadyExists`/`DoesNotExistException` (nicht transient) statt `ConcurrencyException` (transient). Retry-Policies wiederholen sie nicht mehr. Event-Handler, die solche Commands senden, beenden ihren `EventHandlingProcessor`, statt es erneut zu versuchen (E56) (7).
+- Strengere Konsistenzgrenze bei `SourcingMode.RECURSIVE` (jeder parallele Write im Teilbaum → `ConcurrencyException`), altes Verhalten über `LOCAL` (9).
+
+New features:
+- `IfEventIsMissing.WAIT_FOR_EVENT` für observe: Die Beobachtung wartet, bis ein Event des Typs auf dem Subject geschrieben wird. ESDB lehnt `READ_NOTHING` bei observe und `WAIT_FOR_EVENT` bei read ab (3).
+- Enum `ErrorCode`, unbekannte Codes werden zu `ErrorCode.UNKNOWN`, der Original-Code bleibt über `getCode()` erhalten (5).
+
+Fixes:
+- Ein Basispfad im Server-URI (z. B. `https://example.com/esdb`) bleibt erhalten, bisher wurde er verworfen. Ein `/` am Ende ist optional (2).
+- Zwei Optionen für denselben Slot (z. B. zwei `LowerBoundInclusive` mit verschiedenen IDs) führen zu `InvalidUsageException`, bisher wurde eine davon stillschweigend verworfen (5a).
+- observe übersteht ein geordnetes Herunterfahren der ESDB: `server-shutting-down` ist transient, der `EventHandlingProcessor` endet nicht mehr endgültig (6).
+- Event-Preconditions werden nicht mehr doppelt gesendet, die SubjectCondition-Precondition steht immer an erster Stelle (7).
+- Bei `SourcingMode.RECURSIVE` gelten Subjects, die nur als Zeichenkette mit dem Command-Subject beginnen (`/books/4711` bei `/books/47`), nicht mehr als Teil seiner Hierarchie (9).
+
+Example application:
+- ESDB 1.3 verlangt mit persistentem Datenverzeichnis ein API-Token mit mindestens 32 Zeichen, `docker-compose.yml` und `application.yml` nutzen ein längeres Token (1).
+- Das 1.3.0-Image ist distroless, `docker-compose.yml` nutzt `user: "0:0"` statt `root:root` (1).
+
+Offen: Versionsnummer des Releases (3.0.0 oder 2.1.0) ist nicht entschieden (E36).
 
 ## Verifikation gegen ESDB 1.3.0 (Docker)
 - OpenAPI 3.2 aus `/api/v2/system/openapi` ausgelesen (nicht dauerhaft gespeichert, jederzeit neu abrufbar aus einem 1.3.0-Container). Die Spec definiert keine `components`, alle Schemas stehen inline. 429 ist auf allen Routen dokumentiert (Rate Limit).

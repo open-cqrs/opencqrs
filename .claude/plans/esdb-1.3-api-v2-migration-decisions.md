@@ -96,3 +96,13 @@ Status: **entschieden** = explizit beantwortet. **offen** = bewusst nicht entsch
 | E51 | Plan wird am Ende der Runde aktualisiert. | entschieden |
 | E57 | #110 wird mit Commit 1 umbenannt und bekommt eine neue Beschreibung. | entschieden |
 | E59 | Runde schließen, nicht besprochene Planpunkte gelten wie im Plan. | entschieden |
+
+## Nachtrag 25.12.2026 (nach dem detaillierten Umsetzungsplan)
+Zwei offene Punkte aus dem Umsetzungsplan, einzeln gefragt und explizit beantwortet.
+
+| # | Entscheidung | Status |
+|---|---|---|
+| E60 | Der Konstruktor lehnt zusätzlich zu E3 einen `serverUri` mit einem anderen Schema als `http`/`https` ab, ebenfalls mit `IllegalArgumentException` (E21). | entschieden |
+| E61 | Neue `ClientException.ConfigurationException` (direkte Unterklasse von `ClientException`): Eine `IllegalArgumentException` des JDK beim Bauen oder Senden eines Requests (z. B. API-Token, das kein gültiger HTTP-Header-Wert ist) wird darin gewrappt (L4). Der Konstruktor bleibt bei `IllegalArgumentException` (E21). Eigener Commit 6a. | entschieden |
+| E62 | `ClientRequestErrorMapper` bildet `ConfigurationException` auf `NonTransientException` ab. | entschieden |
+| E63 | Vom Warnblock „Consistency Boundary Limitations“ in `command_handler/index.md` entfällt nur der erste Absatz (keine rekursive Konsistenzgrenze). Der zweite Absatz (veraltete Read-Model-Daten) bleibt wörtlich als eigene Warnung „Out-dated Read Model Data“. Präzisiert Gruppe 6. | entschieden |
