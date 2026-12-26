@@ -164,7 +164,8 @@ public final class EsdbClient implements AutoCloseable {
      * @param subject the subject to observe
      * @param options a set of options controlling the result set
      * @param eventConsumer a consumer callback for the observed events, invoked on the calling thread
-     * @throws ClientException.InvalidUsageException in case of an invalid {@link Option} used
+     * @throws ClientException.InvalidUsageException in case of an unsupported {@link Option} or more than one option
+     *     for the same slot, see {@link Marshaller#toReadOrObserveEventsRequest(String, Set)}
      * @throws ClientException.TransportException in case of connection or network errors
      * @throws ClientException.InterruptedException in case the calling thread is interrupted
      * @throws ClientException.HttpException in case of errors depending on the HTTP status code
@@ -188,7 +189,8 @@ public final class EsdbClient implements AutoCloseable {
      * @param subject the subject to read from
      * @param options a set of options controlling the result set
      * @param eventConsumer a consumer callback for the read events, invoked on the calling thread
-     * @throws ClientException.InvalidUsageException in case of an invalid {@link Option} used
+     * @throws ClientException.InvalidUsageException in case of an unsupported {@link Option} or more than one option
+     *     for the same slot, see {@link Marshaller#toReadOrObserveEventsRequest(String, Set)}
      * @throws ClientException.TransportException in case of connection or network errors
      * @throws ClientException.HttpException in case of errors depending on the HTTP status code
      * @throws ClientException.MarshallingException in case of serialization errors, typically caused by the associated
@@ -206,7 +208,8 @@ public final class EsdbClient implements AutoCloseable {
      * @param subject the subject to read from
      * @param options a set of options controlling the result set
      * @return a list of {@link Event}s, may be empty
-     * @throws ClientException.InvalidUsageException in case of an invalid {@link Option} used
+     * @throws ClientException.InvalidUsageException in case of an unsupported {@link Option} or more than one option
+     *     for the same slot, see {@link Marshaller#toReadOrObserveEventsRequest(String, Set)}
      * @throws ClientException.TransportException in case of connection or network errors
      * @throws ClientException.HttpException in case of errors depending on the HTTP status code
      * @throws ClientException.MarshallingException in case of serialization errors, typically caused by the associated
@@ -285,18 +288,6 @@ public final class EsdbClient implements AutoCloseable {
         if (!supported.containsAll(requestedOptionClasses)) {
             requestedOptionClasses.removeAll(supported);
             throw new ClientException.InvalidUsageException("unsupported option(s) used: " + requestedOptionClasses);
-        }
-
-        Set<Class<? extends Option>> invalidLowerBounds =
-                Set.of(Option.LowerBoundInclusive.class, Option.LowerBoundExclusive.class);
-        if (requestedOptionClasses.containsAll(invalidLowerBounds)) {
-            throw new ClientException.InvalidUsageException("invalid option combination: " + invalidLowerBounds);
-        }
-
-        Set<Class<? extends Option>> invalidUpperBounds =
-                Set.of(Option.UpperBoundInclusive.class, Option.UpperBoundExclusive.class);
-        if (requestedOptionClasses.containsAll(invalidUpperBounds)) {
-            throw new ClientException.InvalidUsageException("invalid option combination: " + invalidUpperBounds);
         }
     }
 

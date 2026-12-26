@@ -481,14 +481,13 @@ public class EsdbClientIntegrationTest {
         }
 
         @Test
-        public void unsupportedLowerBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.observe(
-                            "/",
-                            Set.of(
-                                    options.get(Option.LowerBoundInclusive.class),
-                                    options.get(Option.LowerBoundExclusive.class)),
-                            event -> {}))
+        @Timeout(5) // an observation started by mistake would never end
+        public void conflictingOptionsRejectedByMarshaller() {
+            Set<Option> conflicting = Set.of(new Option.LowerBoundExclusive("1"), new Option.LowerBoundExclusive("2"));
+
+            assertThatThrownBy(() -> client.observe("/", conflicting, event -> {}))
                     .isInstanceOf(ClientException.InvalidUsageException.class);
+            verify(marshaller).toReadOrObserveEventsRequest(eq("/"), eq(conflicting));
         }
 
         @Test
@@ -615,25 +614,12 @@ public class EsdbClientIntegrationTest {
         }
 
         @Test
-        public void unsupportedLowerBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.read(
-                            "/",
-                            Set.of(
-                                    options.get(Option.LowerBoundInclusive.class),
-                                    options.get(Option.LowerBoundExclusive.class)),
-                            event -> {}))
-                    .isInstanceOf(ClientException.InvalidUsageException.class);
-        }
+        public void conflictingOptionsRejectedByMarshaller() {
+            Set<Option> conflicting = Set.of(new Option.LowerBoundInclusive("1"), new Option.LowerBoundExclusive("2"));
 
-        @Test
-        public void unsupportedUpperBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.read(
-                            "/",
-                            Set.of(
-                                    options.get(Option.UpperBoundInclusive.class),
-                                    options.get(Option.UpperBoundExclusive.class)),
-                            event -> {}))
+            assertThatThrownBy(() -> client.read("/", conflicting))
                     .isInstanceOf(ClientException.InvalidUsageException.class);
+            verify(marshaller).toReadOrObserveEventsRequest(eq("/"), eq(conflicting));
         }
 
         @Test

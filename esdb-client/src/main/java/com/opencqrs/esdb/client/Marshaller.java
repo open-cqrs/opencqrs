@@ -54,12 +54,22 @@ public interface Marshaller {
     List<Event> fromWriteEventsResponse(String response);
 
     /**
-     * Used by {@link EsdbClient} to transform the given parameters into a valid HTTP request body toe be sent to the
+     * Used by {@link EsdbClient} to transform the given parameters into a valid HTTP request body to be sent to the
      * event store for read or observe operations.
+     *
+     * <p>The request body holds at most one value per slot: {@code recursive} ({@link Option.Recursive}), {@code order}
+     * ({@link Option.Order}), {@code lowerBound} ({@link Option.LowerBoundInclusive},
+     * {@link Option.LowerBoundExclusive}), {@code upperBound} ({@link Option.UpperBoundInclusive},
+     * {@link Option.UpperBoundExclusive}) and {@code fromLatestEvent} ({@link Option.FromLatestEvent}). Implementations
+     * must reject more than one option per slot, including two options of the same type with different values, instead
+     * of dropping any of them. The event store cannot detect such conflicts. Whether an option is supported by the
+     * operation and whether options of different slots fit together is checked by the event store.
      *
      * @param subject the subject to include within the request body
      * @param options the options to include within the request body
      * @return the JSON HTTP request body as string
+     * @throws ClientException.InvalidUsageException if more than one option is given for the same slot
+     * @throws ClientException.MarshallingException in case of serialization errors
      * @see EsdbClient#read(String, Set, Consumer)
      * @see EsdbClient#read(String, Set)
      * @see EsdbClient#observe(String, Set, Consumer)

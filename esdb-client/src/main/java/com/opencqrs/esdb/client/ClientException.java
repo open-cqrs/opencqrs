@@ -24,8 +24,8 @@ public abstract class ClientException extends RuntimeException {
     }
 
     /**
-     * Exception class representing errors due to invalid {@link EsdbClient client API} usage. This is typically caused
-     * by an invalid combination of {@link Option}s or {@link Precondition}s.
+     * Exception class representing errors due to invalid {@link EsdbClient client API} usage that can be detected
+     * locally, such as conflicting {@link Option}s.
      */
     public static class InvalidUsageException extends ClientException {
 
