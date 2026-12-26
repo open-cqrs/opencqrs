@@ -16,6 +16,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.ClosedByInterruptException;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -175,6 +176,52 @@ public class HttpRequestErrorHandlerInterruptionTest {
                 .isInstanceOfSatisfying(
                         ClientException.HttpException.HttpServerException.class,
                         ex -> assertThat(ex.getStatusCode()).isEqualTo(500));
+        assertThat(outcome.interruptFlagSet()).isFalse();
+    }
+
+    private static Stream<String> lineThenFailingBody(IOException e) {
+        return Stream.concat(Stream.of("line1"), failingBody(e));
+    }
+
+    @ParameterizedTest
+    @MethodSource("interruptions")
+    public void interruptionWhileReadingResponseBodyAfterLineHandled(IOException e) throws Exception {
+        respondWith(200, lineThenFailingBody(e));
+        var handled = new ArrayList<String>();
+
+        var outcome = runIsolated(() -> subject.handle(request, line -> {
+            handled.add(line);
+            return true;
+        }));
+
+        assertThat(handled).containsExactly("line1");
+        assertThat(outcome.thrown())
+                .isInstanceOf(ClientException.InterruptedException.class)
+                .hasCause(e);
+        assertThat(outcome.interruptFlagSet()).isTrue();
+    }
+
+    @ParameterizedTest
+    @MethodSource("transportFailures")
+    public void transportFailureWhileReadingResponseBodyAfterLineHandled(IOException e) throws Exception {
+        respondWith(200, lineThenFailingBody(e));
+
+        var outcome = runIsolated(() -> subject.handle(request, line -> true));
+
+        assertThat(outcome.thrown())
+                .isInstanceOf(ClientException.TransportException.class)
+                .hasCause(e);
+        assertThat(outcome.interruptFlagSet()).isFalse();
+    }
+
+    @ParameterizedTest
+    @MethodSource("interruptions")
+    public void noFailureReportedAfterLineHandlerStopsReading(IOException e) throws Exception {
+        respondWith(200, lineThenFailingBody(e));
+
+        var outcome = runIsolated(() -> subject.handle(request, line -> false));
+
+        assertThat(outcome.thrown()).isNull();
         assertThat(outcome.interruptFlagSet()).isFalse();
     }
 }

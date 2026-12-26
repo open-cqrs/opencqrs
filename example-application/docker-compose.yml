@@ -1,10 +1,10 @@
 services:
     event-store:
-        image: docker.io/thenativeweb/eventsourcingdb:1.2.0
-        user: "root:root"
+        image: docker.io/thenativeweb/eventsourcingdb:1.3.0
+        user: "0:0"
         volumes:
             - event-data:/events
-        command: "run --api-token secret --data-directory /events --http-enabled=true --https-enabled=false --with-ui"
+        command: "run --api-token opencqrs-example-application-api-token --data-directory /events --http-enabled=true --https-enabled=false --with-ui"
         ports:
             - "3000:3000"
 

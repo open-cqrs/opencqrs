@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -84,6 +86,8 @@ public class JacksonMarshaller implements Marshaller {
 
     @Override
     public String toReadOrObserveEventsRequest(String subject, Set<Option> options) {
+        checkOptionSlots(options);
+
         JacksonOptions jacksonOptions = new JacksonOptions(
                 mapOptionIfPresent(options, Option.Recursive.class, o -> true).orElse(false),
                 mapOptionIfPresentOrNull(
@@ -113,6 +117,7 @@ public class JacksonMarshaller implements Marshaller {
                                 switch (o.ifEventIsMissing()) {
                                     case READ_NOTHING -> "read-nothing";
                                     case READ_EVERYTHING -> "read-everything";
+                                    case WAIT_FOR_EVENT -> "wait-for-event";
                                 })));
 
         try {
@@ -207,6 +212,32 @@ public class JacksonMarshaller implements Marshaller {
         record EventQlQueryIsTrue(String type, Payload payload) implements JacksonPrecondition {
             record Payload(String query) {}
         }
+    }
+
+    private static void checkOptionSlots(Set<Option> options) {
+        Map<String, List<Option>> optionsBySlot = options.stream()
+                .collect(Collectors.groupingBy(JacksonMarshaller::slotOf, TreeMap::new, Collectors.toList()));
+        optionsBySlot.forEach((slot, slotOptions) -> {
+            if (slotOptions.size() > 1) {
+                throw new ClientException.InvalidUsageException("conflicting options for '" + slot + "': "
+                        + slotOptions.stream()
+                                .map(Option::toString)
+                                .sorted()
+                                .collect(Collectors.joining(", ", "[", "]")));
+            }
+        });
+    }
+
+    private static String slotOf(Option option) {
+        return switch (option) {
+            case Option.Recursive o -> "recursive";
+            case Option.Order o -> "order";
+            case Option.LowerBoundInclusive o -> "lowerBound";
+            case Option.LowerBoundExclusive o -> "lowerBound";
+            case Option.UpperBoundInclusive o -> "upperBound";
+            case Option.UpperBoundExclusive o -> "upperBound";
+            case Option.FromLatestEvent o -> "fromLatestEvent";
+        };
     }
 
     private <T, O extends Option> Optional<T> mapOptionIfPresent(

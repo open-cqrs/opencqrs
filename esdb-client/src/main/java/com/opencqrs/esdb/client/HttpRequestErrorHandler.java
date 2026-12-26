@@ -7,8 +7,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.ClosedByInterruptException;
+import java.util.Iterator;
 import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -17,7 +18,7 @@ import java.util.stream.Stream;
  * {@link ClientException}.
  *
  * @see #handle(HttpRequest)
- * @see #handle(HttpRequest, Consumer)
+ * @see #handle(HttpRequest, Predicate)
  */
 final class HttpRequestErrorHandler {
 
@@ -58,8 +59,10 @@ final class HttpRequestErrorHandler {
      * the given handler, mapping exceptions and HTTP status codes to {@link ClientException}, if necessary.
      *
      * <p>Lines are read and passed to the handler on the calling thread. The response body is decoded using the
-     * character set specified in the {@code Content-Type} response header, falling back to {@code UTF-8}. The
-     * underlying response stream is always closed before this method returns.
+     * character set specified in the {@code Content-Type} response header, falling back to {@code UTF-8}. Reading stops
+     * as soon as the handler returns {@code false}; no further line is then passed to the handler or pulled from the
+     * stream. The underlying response stream is always closed before this method returns, whether all lines have been
+     * read or not.
      *
      * <p>The handler is only invoked, if the {@link HttpResponse#statusCode()} is {@code 200}, otherwise an appropriate
      * {@link ClientException} carrying the reconstructed error body is thrown. Any exception thrown from the handler
@@ -69,7 +72,8 @@ final class HttpRequestErrorHandler {
      * {@link ClientException.TransportException} otherwise.
      *
      * @param request the HTTP request to send
-     * @param lineHandler the consumer responsible for handling each line of a {@code 200} response
+     * @param lineHandler the handler responsible for each line of a {@code 200} response, returning {@code true} to
+     *     continue or {@code false} to stop reading
      * @throws ClientException.TransportException in case of a communication error
      * @throws ClientException.InterruptedException in case of thread interruption
      * @throws ClientException.HttpException.HttpClientException in case of a {@code 4xx} HTTP status code
@@ -77,7 +81,7 @@ final class HttpRequestErrorHandler {
      * @throws ClientException.HttpException in case of an unexpected HTTP status code
      * @throws ClientException (or subclasses) if thrown by the {@code lineHandler}
      */
-    void handle(HttpRequest request, Consumer<String> lineHandler) throws ClientException {
+    void handle(HttpRequest request, Predicate<String> lineHandler) throws ClientException {
         HttpResponse<Stream<String>> response = makeRequest(request, HttpResponse.BodyHandlers.ofLines());
         try (Stream<String> lines = response.body()) {
             var statusCode = response.statusCode();
@@ -85,13 +89,12 @@ final class HttpRequestErrorHandler {
                 throw mapErrorStatus(statusCode, readErrorBody(lines));
             }
 
-            lines.forEach(line -> {
-                try {
-                    lineHandler.accept(line);
-                } catch (UncheckedIOException e) {
-                    throw new LineHandlerIOException(e);
+            Iterator<String> iterator = lines.iterator();
+            while (iterator.hasNext()) {
+                if (!handleLine(lineHandler, iterator.next())) {
+                    break;
                 }
-            });
+            }
         } catch (LineHandlerIOException e) {
             throw e.handlerException;
         } catch (UncheckedIOException e) {
@@ -102,6 +105,20 @@ final class HttpRequestErrorHandler {
                 throw new ClientException.InterruptedException("HTTP response consumption interrupted", cause);
             }
             throw new ClientException.TransportException("HTTP response consumption failed", cause);
+        }
+    }
+
+    /**
+     * Passes the given line to the handler, shielding an {@link UncheckedIOException} thrown by the handler from being
+     * mapped as a failure to read the response body.
+     *
+     * @return the handler's result, {@code false} to stop reading
+     */
+    private static boolean handleLine(Predicate<String> lineHandler, String line) {
+        try {
+            return lineHandler.test(line);
+        } catch (UncheckedIOException e) {
+            throw new LineHandlerIOException(e);
         }
     }
 

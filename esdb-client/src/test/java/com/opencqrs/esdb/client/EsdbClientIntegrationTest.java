@@ -9,6 +9,7 @@ import static org.mockito.Mockito.*;
 import com.opencqrs.esdb.client.eventql.EventQueryBuilder;
 import com.opencqrs.esdb.client.eventql.EventQueryErrorHandler;
 import com.opencqrs.esdb.client.eventql.EventQueryRowHandler;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -143,7 +144,7 @@ public class EsdbClientIntegrationTest {
                             client.write(List.of(eventCandidate), List.of(new Precondition.SubjectIsPristine(subject))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of()))
@@ -214,7 +215,7 @@ public class EsdbClientIntegrationTest {
                                     subject, added.getFirst().id()))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of()))
@@ -298,7 +299,7 @@ public class EsdbClientIntegrationTest {
                             List.of(eventCandidate), List.of(new Precondition.SubjectIsPopulated(subject))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of())).as("no events written").isEmpty();
@@ -348,7 +349,7 @@ public class EsdbClientIntegrationTest {
                                             + subject + "' PROJECT INTO COUNT() > 0")))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of())).as("no events written").isEmpty();
@@ -358,6 +359,105 @@ public class EsdbClientIntegrationTest {
     @Nested
     @DisplayName("/api/v1/observe-events")
     public class ObserveEvents {
+        @Test
+        public void eventsObservedOnceAwaitedEventWritten() throws InterruptedException {
+            String subject = randomSubject();
+            client.write(
+                    List.of(candidate(subject, BOOK_ADDED, new BookAddedEvent("JRR Tolkien", "LOTR"))),
+                    List.of(new Precondition.SubjectIsPristine(subject)));
+            var heartbeats = countHeartbeatsPerThread();
+
+            var observation = new BackgroundObservation(
+                    subject,
+                    Set.of(
+                            new Option.Recursive(),
+                            new Option.FromLatestEvent(
+                                    subject, BOOK_SNAPSHOT, Option.FromLatestEvent.IfEventIsMissing.WAIT_FOR_EVENT)));
+            try {
+                await().untilAsserted(() -> assertThat(heartbeats.get(observation.thread))
+                        .as("observation waiting for the awaited event")
+                        .isNotNull()
+                        .hasPositiveValue());
+                assertThat(observation.observed)
+                        .as("no event observed before the awaited event exists")
+                        .isEmpty();
+
+                client.write(
+                        List.of(
+                                candidate(subject, BOOK_SNAPSHOT, new BookAddedEvent("JRR Tolkien", "LOTR")),
+                                candidate(subject + "/pages/42", BOOK_PAGE_DAMAGED, new BookPageDamagedEvent(42L))),
+                        List.of());
+
+                await().untilAsserted(() -> assertThat(observation.observed)
+                        .extracting(Event::subject, Event::type)
+                        .containsExactly(
+                                tuple(subject, BOOK_SNAPSHOT), tuple(subject + "/pages/42", BOOK_PAGE_DAMAGED)));
+                assertThat(observation.failure).as("observation still running").hasNullValue();
+            } finally {
+                observation.close();
+            }
+
+            assertThat(observation.failure.get()).isInstanceOf(ClientException.InterruptedException.class);
+        }
+
+        @Test
+        public void eventsObservedFromExistingAwaitedEvent() throws InterruptedException {
+            String subject = randomSubject();
+            client.write(
+                    List.of(
+                            candidate(subject, BOOK_ADDED, new BookAddedEvent("JRR Tolkien", "LOTR")),
+                            candidate(subject, BOOK_SNAPSHOT, new BookAddedEvent("JRR Tolkien", "LOTR")),
+                            candidate(subject + "/pages/42", BOOK_PAGE_DAMAGED, new BookPageDamagedEvent(42L))),
+                    List.of(new Precondition.SubjectIsPristine(subject)));
+
+            var observation = new BackgroundObservation(
+                    subject,
+                    Set.of(
+                            new Option.Recursive(),
+                            new Option.FromLatestEvent(
+                                    subject, BOOK_SNAPSHOT, Option.FromLatestEvent.IfEventIsMissing.WAIT_FOR_EVENT)));
+            try {
+                await().untilAsserted(() -> assertThat(observation.observed)
+                        .extracting(Event::type)
+                        .containsExactly(BOOK_SNAPSHOT, BOOK_PAGE_DAMAGED));
+
+                client.write(
+                        List.of(candidate(subject, BOOK_ADDED, new BookAddedEvent("JRR Tolkien", "The Hobbit"))),
+                        List.of());
+
+                await().untilAsserted(() -> assertThat(observation.observed)
+                        .extracting(Event::type)
+                        .containsExactly(BOOK_SNAPSHOT, BOOK_PAGE_DAMAGED, BOOK_ADDED));
+                assertThat(observation.failure).as("observation still running").hasNullValue();
+            } finally {
+                observation.close();
+            }
+
+            assertThat(observation.failure.get()).isInstanceOf(ClientException.InterruptedException.class);
+        }
+
+        /*
+         * The client deliberately leaves it to the event store to reject IfEventIsMissing values that don't fit the
+         * operation. This pins that the value is passed through and the rejection reaches the caller.
+         */
+        @Test
+        @Timeout(10) // an observation accepted by mistake would never end
+        public void readNothingRejectedByEventStore() {
+            String subject = randomSubject();
+
+            assertThatThrownBy(() -> client.observe(
+                            subject,
+                            Set.of(new Option.FromLatestEvent(
+                                    subject, BOOK_SNAPSHOT, Option.FromLatestEvent.IfEventIsMissing.READ_NOTHING)),
+                            event -> {}))
+                    .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(400);
+                        // rejected by the schema of the route, not by any other check
+                        assertThat(e.getMessage())
+                                .contains("/options/fromLatestEvent/ifEventIsMissing")
+                                .contains("\"wait-for-event\"");
+                    });
+        }
 
         @Test
         public void badRequestDetected() {
@@ -381,14 +481,13 @@ public class EsdbClientIntegrationTest {
         }
 
         @Test
-        public void unsupportedLowerBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.observe(
-                            "/",
-                            Set.of(
-                                    options.get(Option.LowerBoundInclusive.class),
-                                    options.get(Option.LowerBoundExclusive.class)),
-                            event -> {}))
+        @Timeout(5) // an observation started by mistake would never end
+        public void conflictingOptionsRejectedByMarshaller() {
+            Set<Option> conflicting = Set.of(new Option.LowerBoundExclusive("1"), new Option.LowerBoundExclusive("2"));
+
+            assertThatThrownBy(() -> client.observe("/", conflicting, event -> {}))
                     .isInstanceOf(ClientException.InvalidUsageException.class);
+            verify(marshaller).toReadOrObserveEventsRequest(eq("/"), eq(conflicting));
         }
 
         @Test
@@ -477,6 +576,26 @@ public class EsdbClientIntegrationTest {
     @Nested
     @DisplayName("/api/v1/read-events")
     public class ReadEvents {
+        /*
+         * The client deliberately leaves it to the event store to reject IfEventIsMissing values that don't fit the
+         * operation. This pins that the value is passed through and the rejection reaches the caller.
+         */
+        @Test
+        public void waitForEventRejectedByEventStore() {
+            String subject = randomSubject();
+
+            assertThatThrownBy(() -> client.read(
+                            subject,
+                            Set.of(new Option.FromLatestEvent(
+                                    subject, BOOK_SNAPSHOT, Option.FromLatestEvent.IfEventIsMissing.WAIT_FOR_EVENT))))
+                    .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(400);
+                        // rejected by the schema of the route, not by any other check
+                        assertThat(e.getMessage())
+                                .contains("/options/fromLatestEvent/ifEventIsMissing")
+                                .contains("\"read-nothing\"");
+                    });
+        }
 
         @Test
         public void badRequestDetected() {
@@ -495,25 +614,12 @@ public class EsdbClientIntegrationTest {
         }
 
         @Test
-        public void unsupportedLowerBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.read(
-                            "/",
-                            Set.of(
-                                    options.get(Option.LowerBoundInclusive.class),
-                                    options.get(Option.LowerBoundExclusive.class)),
-                            event -> {}))
-                    .isInstanceOf(ClientException.InvalidUsageException.class);
-        }
+        public void conflictingOptionsRejectedByMarshaller() {
+            Set<Option> conflicting = Set.of(new Option.LowerBoundInclusive("1"), new Option.LowerBoundExclusive("2"));
 
-        @Test
-        public void unsupportedUpperBoundOptionCombinationDetected() {
-            assertThatThrownBy(() -> client.read(
-                            "/",
-                            Set.of(
-                                    options.get(Option.UpperBoundInclusive.class),
-                                    options.get(Option.UpperBoundExclusive.class)),
-                            event -> {}))
+            assertThatThrownBy(() -> client.read("/", conflicting))
                     .isInstanceOf(ClientException.InvalidUsageException.class);
+            verify(marshaller).toReadOrObserveEventsRequest(eq("/"), eq(conflicting));
         }
 
         @Test
@@ -860,6 +966,60 @@ public class EsdbClientIntegrationTest {
             // Assert: Should return empty list (or at least not fail)
             assertThat(subjects).isNotNull().isEmpty();
         }
+    }
+
+    private static final String BOOK_ADDED = "com.opencqrs.books-added.v1";
+    private static final String BOOK_SNAPSHOT = "com.opencqrs.books-snapshot.v1";
+    private static final String BOOK_PAGE_DAMAGED = "com.opencqrs.books-page-damaged.v1";
+
+    private EventCandidate candidate(String subject, String type, Object data) {
+        return new EventCandidate(TEST_SOURCE, subject, type, objectMapper.convertValue(data, Map.class));
+    }
+
+    /**
+     * Runs {@link EsdbClient#observe(String, Set, java.util.function.Consumer)} on its own virtual thread, until
+     * {@link #close()} interrupts it.
+     */
+    private final class BackgroundObservation implements AutoCloseable {
+
+        final Queue<Event> observed = new ConcurrentLinkedQueue<>();
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final Thread thread;
+
+        BackgroundObservation(String subject, Set<Option> options) {
+            thread = Thread.ofVirtual().start(() -> {
+                try {
+                    client.observe(subject, options, observed::add);
+                } catch (Throwable t) {
+                    failure.set(t);
+                }
+            });
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            thread.interrupt();
+            if (!thread.join(Duration.ofSeconds(10))) {
+                throw new IllegalStateException("observation not stopped by interrupt");
+            }
+        }
+    }
+
+    /** Counts heartbeats per thread, since other tests may leave observations running in the background. */
+    private Map<Thread, AtomicInteger> countHeartbeatsPerThread() {
+        Map<Thread, AtomicInteger> heartbeats = new ConcurrentHashMap<>();
+        doAnswer(invocation -> {
+                    var element = invocation.callRealMethod();
+                    if (element instanceof Marshaller.ResponseElement.Heartbeat) {
+                        heartbeats
+                                .computeIfAbsent(Thread.currentThread(), t -> new AtomicInteger())
+                                .incrementAndGet();
+                    }
+                    return element;
+                })
+                .when(marshaller)
+                .fromReadOrObserveResponseLine(anyString());
+        return heartbeats;
     }
 
     private String randomSubject() {
