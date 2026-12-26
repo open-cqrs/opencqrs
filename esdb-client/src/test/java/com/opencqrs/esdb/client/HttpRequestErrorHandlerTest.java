@@ -14,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -244,11 +245,11 @@ public class HttpRequestErrorHandlerTest {
             super((request, success) -> {
                 var response = new StringBuffer();
                 subject.handle(request, line -> {
-                    if (success) {
-                        response.append(line);
-                    } else {
-                        fail("consumer must not be called in error case");
+                    if (!success) {
+                        fail("line handler must not be called in error case");
                     }
+                    response.append(line);
+                    return true;
                 });
                 return response.toString();
             });
@@ -261,7 +262,7 @@ public class HttpRequestErrorHandlerTest {
                     IllegalStateException.class,
                     UncheckedIOException.class,
                 })
-        public void propagatesRuntimeExceptionsFromConsumer(Class<? extends RuntimeException> exceptionClass) {
+        public void propagatesRuntimeExceptionsFromLineHandler(Class<? extends RuntimeException> exceptionClass) {
             var exception = mock(exceptionClass);
 
             assertThatThrownBy(() -> subject.handle(buildRequest(200), line -> {
@@ -271,7 +272,7 @@ public class HttpRequestErrorHandlerTest {
         }
 
         @Test
-        public void propagatesErrorsFromConsumer() {
+        public void propagatesErrorsFromLineHandler() {
             var error = new AssertionError("test");
 
             assertThatThrownBy(() -> subject.handle(buildRequest(200), line -> {
@@ -295,7 +296,10 @@ public class HttpRequestErrorHandlerTest {
             Thread consumer = Thread.ofVirtual().start(() -> {
                 try {
                     // consumes "line1", then blocks on the next read, since no more content is sent
-                    subject.handle(request, line -> firstLineConsumed.countDown());
+                    subject.handle(request, line -> {
+                        firstLineConsumed.countDown();
+                        return true;
+                    });
                 } catch (Throwable t) {
                     interruptFlagSet.set(Thread.currentThread().isInterrupted());
                     caught.set(t);
@@ -340,7 +344,10 @@ public class HttpRequestErrorHandlerTest {
             Thread consumer = Thread.ofVirtual().start(() -> {
                 try {
                     // consumes "line1", then blocks on the next read, since the promised content never arrives
-                    subject.handle(request, line -> firstLineConsumed.countDown());
+                    subject.handle(request, line -> {
+                        firstLineConsumed.countDown();
+                        return true;
+                    });
                 } catch (Throwable t) {
                     caught.set(t);
                 }
@@ -352,6 +359,29 @@ public class HttpRequestErrorHandlerTest {
             consumer.join();
 
             assertThat(caught.get()).isInstanceOf(ClientException.TransportException.class);
+        }
+
+        @Test
+        @Timeout(10)
+        public void stopsReadingWithoutWaitingForEndOfResponse(@Autowired MockServerConfiguration config)
+                throws InterruptedException, BrokenBarrierException {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/slow"))
+                    .GET()
+                    .build();
+            var handled = new ArrayList<String>();
+
+            try {
+                // returns while the server still holds the response open, otherwise the test times out
+                subject.handle(request, line -> {
+                    handled.add(line);
+                    return false;
+                });
+            } finally {
+                // release the blocking server handler, to avoid unnecessary long graceful shutdown after the test
+                config.slowFinishBarrier.await();
+            }
+
+            assertThat(handled).containsExactly("line1");
         }
     }
 }

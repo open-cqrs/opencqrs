@@ -236,8 +236,10 @@ public final class EsdbClient implements AutoCloseable {
                 .POST(HttpRequest.BodyPublishers.ofString(marshaller.toReadSubjectsRequest(baseSubject)))
                 .build();
 
-        httpRequestErrorHandler.handle(
-                httpRequest, line -> subjects.add(marshaller.fromReadSubjectsResponseLine(line)));
+        httpRequestErrorHandler.handle(httpRequest, line -> {
+            subjects.add(marshaller.fromReadSubjectsResponseLine(line));
+            return true;
+        });
 
         return subjects;
     }
@@ -272,6 +274,7 @@ public final class EsdbClient implements AutoCloseable {
                 case Marshaller.QueryResponseElement.Row row ->
                     row.deferredHandler().accept(rowHandler, errorHandler);
             }
+            return true;
         });
     }
 
@@ -349,6 +352,7 @@ public final class EsdbClient implements AutoCloseable {
             if (marshaller.fromReadOrObserveResponseLine(line) instanceof Event event) {
                 eventConsumer.accept(event);
             }
+            return true;
         });
     }
 
