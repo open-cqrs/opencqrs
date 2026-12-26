@@ -167,6 +167,9 @@ Drei Lambdas werden zu Block-Lambdas mit `return true`. `line -> subjects.add(..
 
 Der Import `java.util.function.Consumer` in `EsdbClient` bleibt (öffentliche API `observe`/`read`).
 
+
+> **Nach Review:** Entfernt als redundant: `HttpRequestErrorHandlerTest.invokesLineHandlerForEveryLineWhileReturningTrue` und `stopsReadingWhenLineHandlerReturnsFalse` samt Endpoint `/api/lines/{count}` (der ganze Body kommt auf einmal, der Test zeigt kein gestopptes Lesen; das belegt der gemockte `readingStopsWhenLineHandlerReturnsFalse`), `HttpRequestErrorHandlerLineHandlerTest.readingStopsOnFirstLine` und `bodyFailureAfterStopNotReported` (doppelt zu `HttpRequestErrorHandlerInterruptionTest.noFailureReportedAfterLineHandlerStopsReading`). `stopsReadingWithoutWaitingForEndOfResponse` gibt die Barriere im `finally` frei. Javadoc: „no further line is then passed to the handler or pulled from the stream“.
+
 ## Tests
 
 ### Übersicht
