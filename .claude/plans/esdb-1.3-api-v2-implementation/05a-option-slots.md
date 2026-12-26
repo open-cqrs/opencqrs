@@ -155,6 +155,9 @@ Javadoc von `InvalidUsageException`: Es gibt keine Prüfung von Precondition-Kom
      */
 ```
 
+
+> **Nach Implementierung/Review:** Tests auf einen Fall je Zweig verschlankt. `JacksonMarshallerTest`: `conflictingOptionsRejected` 8 Fälle (jeder Optionstyp doppelt mit verschiedenen Werten, dazu Inclusive+Exclusive je Bound), `conflictMessageIsDeterministic` deckt zugleich „erster Slot“ ab, `validOptionsMarshalled` 3 Fälle; entfallen sind `sameTypeDuplicateMessageListsBothValues`, `conflictDetectedAmongValidOptions`, `firstConflictingSlotReported`, `equalOptionsCollapseInSet`. `EsdbClientIntegrationTest`: je Operation ein `conflictingOptionsRejectedByMarshaller` (read: Inclusive+Exclusive, observe: zwei Exclusive, `@Timeout(5)`), prüft `InvalidUsageException` und den Marshaller-Aufruf; die Meldung prüft der Unit-Test. Tabellen unten zeigen den Stand vor der Implementierung.
+
 ## Tests
 
 ### `esdb-client/src/test/java/com/opencqrs/esdb/client/jackson/JacksonMarshallerTest.java` (geändert, angelegt in Schritt 3)
