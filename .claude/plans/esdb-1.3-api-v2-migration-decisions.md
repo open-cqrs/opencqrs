@@ -114,3 +114,8 @@ Zwei offene Punkte aus dem Umsetzungsplan, einzeln gefragt und explizit beantwor
 ## Nachtrag 26.12.2026 (Review Schritt 3)
 
 - **E65:** Neue Enum-Konstanten in Optionen gelten nicht als Breaking Change in den Release Notes, nur als New feature. Optionen werden nur in ihrem eigenen Javadoc beschrieben, nicht zusätzlich an den `EsdbClient`-Methoden. `@Timeout` nur dort, wo ohne ihn ein Test endlos blockieren kann.
+
+## Nachtrag 26.12.2026 (Review Schritt 5)
+
+- **E66:** Vollständigkeit von `ErrorCode` prüft `ErrorCodeSpecificationTest` gegen den Testcontainer: Er liest die OpenAPI-Spezifikation aus `/api/v2/system/openapi`, sammelt alle Fehler-URLs unterhalb der vom Client genutzten Routen und vergleicht sie mit `ErrorCode` ohne `UNKNOWN`. Ersetzt die hart kodierte Slug-Liste; schlägt beim Anheben von `esdb.version` fehl, wenn ESDB Codes ergänzt oder entfernt.
+- Bestätigt: E25/E26 bleiben (Index-Format ist Kerngarantie der ESDB), genau eine `RequestProcessingException` ohne Read/Write-Untertypen, `ErrorCode.slug()` bleibt `@Nullable`.

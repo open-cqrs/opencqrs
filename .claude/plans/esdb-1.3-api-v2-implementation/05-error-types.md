@@ -366,6 +366,9 @@ Hinweise zur Umsetzung:
 - Die beiden Fabriken bekommen keine Javadoc-Links aus öffentlicher Javadoc (package-private, s. o.). Ein kurzer Zeilenkommentar über den Fabriken reicht: `// package-private factories, used by EsdbClient and ResponseItemProcessor`.
 - Die Exception ist `RuntimeException` und damit `Serializable`. Die Felder `details`, `event`, `precondition` sind nicht garantiert serialisierbar. Das gilt heute schon für keine der Client-Exceptions als Anforderung, daher keine `transient`-Markierung (errorprone läuft nur mit NullAway, keine Serial-Warnung).
 
+
+> **Nach Review:** Meldungen der `ProtocolException`/`MarshallingException` aus `forWrite` enthalten zusätzlich die `description` des Servers (`error <code> (<description>): …`); bei Nicht-Zahl-Index nur der Typ des Werts, nicht der Wert selbst. Tests verschlankt: `ErrorCodeTest` ohne `slugsAreUnique`, `unknownHasNoSlug`, `urlPrefixMatchesEsdbDocumentation`, `hasSize(48)`; `unmappableInputYieldsUnknown` mit null, leer und drei Werten (fremdes Präfix, unbekannter Slug, Groß-/Kleinschreibung). `RequestProcessingExceptionTest`: je Zweig ein Fall, entfernt sind überlappende Tests (u. a. `isClientException`, `ignoresMalformedIndices`, `messageFormat`, `eventCheckedBeforePrecondition`, `detailsKeptUnchanged`), Parameterlisten auf je einen Wert pro Zweig reduziert. Die hart kodierte Slug-Liste (`coversExactlyTheCodesOfEsdb130`) ist ersetzt durch `ErrorCodeSpecificationTest` (E66).
+
 ## Tests
 Beide Testklassen sind reine Unit-Tests ohne Spring-Kontext und ohne Container, Paket `com.opencqrs.esdb.client` (Zugriff auf die package-private Fabriken). Bibliotheken: JUnit 5 (Jupiter, Params) und AssertJ aus `spring-boot-starter-test`, wie in den bestehenden Tests (`import static org.assertj.core.api.Assertions.*`). NullAway ist für Tests aus (`build.gradle.kts`), `null` darf direkt übergeben werden.
 
