@@ -113,6 +113,7 @@ public class JacksonMarshaller implements Marshaller {
                                 switch (o.ifEventIsMissing()) {
                                     case READ_NOTHING -> "read-nothing";
                                     case READ_EVERYTHING -> "read-everything";
+                                    case WAIT_FOR_EVENT -> "wait-for-event";
                                 })));
 
         try {

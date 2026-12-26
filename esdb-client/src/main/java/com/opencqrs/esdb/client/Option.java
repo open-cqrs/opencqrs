@@ -85,6 +85,9 @@ public sealed interface Option {
      * @param subject the subject to read the latest event from
      * @param type the {@link Event#type()} that the latest event must match
      * @param ifEventIsMissing specifies the fall-back fetch strategy, in case there is no such event
+     * @see EsdbClient#read(String, Set)
+     * @see EsdbClient#read(String, Set, Consumer)
+     * @see EsdbClient#observe(String, Set, Consumer)
      */
     record FromLatestEvent(String subject, String type, IfEventIsMissing ifEventIsMissing) implements Option {
 
@@ -93,8 +96,19 @@ public sealed interface Option {
             /** Specifies that all events shall be fetched for the actual subject. */
             READ_EVERYTHING,
 
-            /** Specifies that no events shall be fetched for the actual subject. */
-            READ_NOTHING;
+            /**
+             * Specifies that no events shall be fetched for the actual subject. Only supported for
+             * {@linkplain EsdbClient#read(String, Set) reading} events, the event store rejects it for
+             * {@linkplain EsdbClient#observe(String, Set, Consumer) observing} events.
+             */
+            READ_NOTHING,
+
+            /**
+             * Specifies that the observation waits until such an event is written and starts with that event. Only
+             * supported for {@linkplain EsdbClient#observe(String, Set, Consumer) observing} events, the event store
+             * rejects it for {@linkplain EsdbClient#read(String, Set) reading} events.
+             */
+            WAIT_FOR_EVENT;
         }
     }
 }
