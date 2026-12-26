@@ -375,10 +375,9 @@ Hinweise für Schritt 6:
 - `readNothingRejectedByEventStore` ändert sich in Schritt 6: Unter V2 antwortet ESDB mit HTTP 200 + Error-Item `if-event-is-missing-unknown` statt mit 400 (im Container geprüft). Schritt 6 erwartet `RequestProcessingException` mit `IF_EVENT_IS_MISSING_UNKNOWN`.
 
 ## Release Notes (Beitrag)
-Unterabschnitte wie im PR-Gerüst aus Schritt 1:
 
-**Breaking changes**
-- `IfEventIsMissing` has a new constant `WAIT_FOR_EVENT` (source level). Exhaustive `switch` statements or expressions over `IfEventIsMissing` in user code need a branch for it.
+> **Nach Review (E65):** Die neue Enum-Konstante steht nur unter „New features“, nicht unter „Breaking changes“ (der Compiler meldet fehlende `switch`-Zweige selbst). Der neue Absatz im Javadoc von `EsdbClient.observe` entfällt, die Optionen sind an ihrer eigenen Stelle dokumentiert. `@Timeout` nur noch an `readNothingRejectedByEventStore` (eine versehentlich akzeptierte Observation endet nie), sonst begrenzen Awaitility und `BackgroundObservation.close()` die Laufzeit.
+Unterabschnitte wie im PR-Gerüst aus Schritt 1:
 
 **New features**
 - `Option.FromLatestEvent.IfEventIsMissing.WAIT_FOR_EVENT` for `EsdbClient.observe(...)`. The observation waits until an event of the given type is written to the given subject and starts with that event. The client does not check whether a value fits the operation, EventSourcingDB rejects `READ_NOTHING` for observing and `WAIT_FOR_EVENT` for reading.

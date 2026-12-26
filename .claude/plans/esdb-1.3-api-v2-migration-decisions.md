@@ -110,3 +110,7 @@ Zwei offene Punkte aus dem Umsetzungsplan, einzeln gefragt und explizit beantwor
 ## Nachtrag 26.12.2026 (Review Schritt 2)
 
 - **E64:** Testzuschnitt Basispfad: Unit-Test heißt `EsdbClientTest`. Keine Integrationstests für URI-Normalisierung (ohne Reverse Proxy beweisen sie nichts über die Unit-Tests hinaus). Statt hart kodierter Routen je Operation prüft ein Test nur die Invariante „Basispfad bleibt erhalten“, weil die Integrationstests ausschließlich gegen den Root-URI laufen und eine Route mit führendem `/` dort nicht auffiele.
+
+## Nachtrag 26.12.2026 (Review Schritt 3)
+
+- **E65:** Neue Enum-Konstanten in Optionen gelten nicht als Breaking Change in den Release Notes, nur als New feature. Optionen werden nur in ihrem eigenen Javadoc beschrieben, nicht zusätzlich an den `EsdbClient`-Methoden. `@Timeout` nur dort, wo ohne ihn ein Test endlos blockieren kann.
