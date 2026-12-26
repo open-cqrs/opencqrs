@@ -106,3 +106,7 @@ Zwei offene Punkte aus dem Umsetzungsplan, einzeln gefragt und explizit beantwor
 | E61 | Neue `ClientException.ConfigurationException` (direkte Unterklasse von `ClientException`): Eine `IllegalArgumentException` des JDK beim Bauen oder Senden eines Requests (z. B. API-Token, das kein gültiger HTTP-Header-Wert ist) wird darin gewrappt (L4). Der Konstruktor bleibt bei `IllegalArgumentException` (E21). Eigener Commit 6a. | entschieden |
 | E62 | `ClientRequestErrorMapper` bildet `ConfigurationException` auf `NonTransientException` ab. | entschieden |
 | E63 | Vom Warnblock „Consistency Boundary Limitations“ in `command_handler/index.md` entfällt nur der erste Absatz (keine rekursive Konsistenzgrenze). Der zweite Absatz (veraltete Read-Model-Daten) bleibt wörtlich als eigene Warnung „Out-dated Read Model Data“. Präzisiert Gruppe 6. | entschieden |
+
+## Nachtrag 26.12.2026 (Review Schritt 2)
+
+- **E64:** Testzuschnitt Basispfad: Unit-Test heißt `EsdbClientTest`. Keine Integrationstests für URI-Normalisierung (ohne Reverse Proxy beweisen sie nichts über die Unit-Tests hinaus). Statt hart kodierter Routen je Operation prüft ein Test nur die Invariante „Basispfad bleibt erhalten“, weil die Integrationstests ausschließlich gegen den Root-URI laufen und eine Route mit führendem `/` dort nicht auffiele.

@@ -914,7 +914,7 @@ Hinweise:
 
 ### `esdb-client/src/main/java/com/opencqrs/esdb/client/eventql/EventQueryErrorHandler.java` (entfernt)
 ### `esdb-client/src/main/java/com/opencqrs/esdb/client/eventql/EventQueryProcessingError.java` (entfernt)
-Auf `main` gibt es keine weiteren Verweise außerhalb von `EsdbClient`, `Marshaller`, `JacksonMarshaller`, `EventQueryRowHandler` und `EsdbClientIntegrationTest` (repo-weit geprüft, auch `mkdocs/docs`). Dazu kommt `EsdbClientConstructorTest` aus Schritt 2 (Import und `mock(EventQueryErrorHandler.class)` im `query`-Aufruf), Anpassung unten.
+Auf `main` gibt es keine weiteren Verweise außerhalb von `EsdbClient`, `Marshaller`, `JacksonMarshaller`, `EventQueryRowHandler` und `EsdbClientIntegrationTest` (repo-weit geprüft, auch `mkdocs/docs`). Dazu kommt `EsdbClientTest` aus Schritt 2 (Import und `mock(EventQueryErrorHandler.class)` im `query`-Aufruf), Anpassung unten.
 
 ### `esdb-client/src/main/java/com/opencqrs/esdb/client/eventql/EventQueryRowHandler.java` (geändert)
 Nur Javadoc: Link auf `EsdbClient#query(EventQuery, EventQueryRowHandler)`, Satz ergänzen: „Rows that cannot be converted to the target type abort the query with a {@link com.opencqrs.esdb.client.ClientException.MarshallingException}.“
@@ -2180,7 +2180,9 @@ public class EsdbClientStreamingTest {
 }
 ```
 
-### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientConstructorTest.java` (geändert, angelegt in Schritt 2)
+### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientTest.java` (geändert, angelegt in Schritt 2)
+
+> **Nach Review von Schritt 2 (E64):** Die Routentests gibt es nicht mehr. `basePathKeptByAllOperations` braucht nur die neue `query`-Signatur in `operations()`; Routen und HTTP-Methoden prüft `EsdbClientStreamingTest.routes`/`routesBelowBasePath` über echtes HTTP. `serverUriNormalized` erwartet `api/v2/system/ping` wie unten.
 Erwartete Routen nach K9, neue `query`-Signatur, zusätzlich die HTTP-Methode jeder Operation (`QUERY` für read/observe/readSubjects/query, `POST` für write/verify-token, `GET` für ping/health). Der Helfer liefert dazu den ganzen gesendeten `HttpRequest` statt nur des URI. `invalidServerUriRejected` bleibt unverändert.
 
 | Methode | Änderung |
@@ -2283,7 +2285,6 @@ Bestehende Tests, Stand nach den Schritten 1–5a (Methodennamen, keine Zeilennu
 | `Ping.ping` | unverändert |
 | `VerifyApiToken.authenticate` | unverändert |
 | `HealthCheck.healthStatusRetrieved` | unverändert (`warn` wegen Lizenz-Check, nicht `fail`) |
-| `ServerUri.rootUriAccepted`, `ServerUri.basePathSentToServer` (Schritt 2) | unverändert, laufen jetzt über V2. `basePathSentToServer` erwartet weiter 404 für `/esdb/api/v2/system/ping` (unbekannter Pfad, am Testlauf bestätigen) |
 | `WriteEvents.badRequestDetected` | umbenannt in `invalidEventDetected`. Zwei Kandidaten, der zweite mit Subject `in valid subject`. Erwartet `RequestProcessingException` `SUBJECT_MALFORMED`, `getEvent()` `containsSame` zweiter Kandidat, `details.value` = `in valid subject`. Danach `read(firstSubject)` leer (Atomizität). |
 | `WriteEvents.singleEventPublishedForPristineSubject` | zusätzlich `hash()` und `predecessorHash()` beginnen mit `esdb:hash:v2:` bzw. Nullen-Hash (V2 liefert `hash` bei write, Javadoc-Korrektur). Die Zeile `isBeforeOrEqualTo(Instant.now())` bleibt unverändert, siehe Schritt 1, Offene Punkte (Entscheidung dort). |
 | `WriteEvents.singleEventNotPublishedForImpureSubject` | statt `HttpClientException` 409 mit `does not hold` (Schritt 1): `assertPreconditionViolated(…, precondition)`, die Precondition-Instanz wird vorher in eine Variable gelegt |
@@ -2583,8 +2584,8 @@ Neue und umgeschriebene Tests:
 Hinweise:
 - `readSubjectsIncludesBaseAndIntermediateSubjects` stützt sich auf den Mitschnitt (`/books/1/pages` erscheint ohne eigenes Event).
 - `malformedEventQlPreconditionResolved` stützt sich darauf, dass ESDB bei einer fehlerhaften Precondition-Query `details.precondition` mitschickt (im Container bestätigt, fachlicher Plan Gruppe 3 und Offene Punkte 7).
-- `wrongTokenRejected` nutzt `esdbBaseUri()` und den `marshaller`-Spy wie `ServerUri` aus Schritt 2.
-- `QUERY` mit Basispfad über echtes HTTP deckt `EsdbClientStreamingTest.routesBelowBasePath` ab, die URI-Auflösung `EsdbClientConstructorTest`.
+- `wrongTokenRejected` nutzt `esdbBaseUri()` und den `marshaller`-Spy. `esdbBaseUri()` wird in diesem Schritt eingeführt (aus `esdbProperties` gezogen), weil Schritt 2 es nach dem Review nicht mehr braucht (E64).
+- `QUERY` mit Basispfad über echtes HTTP deckt `EsdbClientStreamingTest.routesBelowBasePath` ab, die URI-Auflösung `EsdbClientTest`.
 - Zusätzliche Imports: `org.assertj.core.api.ThrowableAssert.ThrowingCallable`, `org.junit.jupiter.params.provider.Arguments`, `MethodSource`, statisch `Arguments.arguments`, `java.util.stream.Stream`, falls nicht schon da.
 
 ### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientShutdownIntegrationTest.java` (neu, Regressionstest A1)
@@ -2950,11 +2951,11 @@ Nur die Punkte aus Gruppe 13, die dieser Commit verursacht. SubjectCondition (E5
 
 | Release-Note (Gruppe 13) | Tests |
 |---|---|
-| Mindestversion ESDB 1.3, nur API v2 | `EsdbClientStreamingTest.routes`, `routesBelowBasePath` (alle V2-Routen, `QUERY`, echtes HTTP); `EsdbClientConstructorTest.routesResolvedBelowBasePath`, `routesResolvedBelowRoot` (URI und Methode); gesamter `EsdbClientIntegrationTest` gegen 1.3.0 |
+| Mindestversion ESDB 1.3, nur API v2 | `EsdbClientStreamingTest.routes`, `routesBelowBasePath` (alle V2-Routen, `QUERY`, echtes HTTP); `EsdbClientTest.routesResolvedBelowBasePath`, `routesResolvedBelowRoot` (URI und Methode); gesamter `EsdbClientIntegrationTest` gegen 1.3.0 |
 | Marshaller-SPI: `ResponseItem` statt `ResponseElement`/`QueryResponseElement`, `Event` ohne Marshaller-Interface | `JacksonMarshallerTest.FromResponseLine.*`, `ResponseItemProcessorTest.*`, `EsdbClientIntegrationTest.heartBeatsProperlyIgnored` (Spy auf `fromResponseLine`). Wegfall der Interfaces: Compiler |
 | Neue Exceptions `RequestProcessingException`, `ProtocolException` | `ResponseItemProcessorTest.errorMappedAndThrown`, `unknownItemRejected`, `unexpectedKnownItemRejected`, `endRejectedForStreamWithoutEnd`; `EsdbClientStreamingTest.writeResolves*`, `readKeepsDeliveredEventsOnError`, `readReportsUnknownErrorCode`; `EsdbClientIntegrationTest.violatedPreconditionResolvedByIdentity`, `malformedEventQlPreconditionResolved`, `invalidEventDetected` |
 | `InvalidUsageException` nur noch lokal (Slot-Konflikte), unzulässige Optionen meldet ESDB | `EsdbClientIntegrationTest.ObserveEvents.unsupportedRequestOptionsRejectedByEventStore` (400 mit Feldname), `ReadEvents.waitForEventRejectedByEventStore` (`IF_EVENT_IS_MISSING_UNKNOWN`), `ObserveEvents.readNothingRejectedByEventStore` (`IF_EVENT_IS_MISSING_UNKNOWN`), `*.badRequestDetected` (`EVENT_ID_MISSING`); weiter `InvalidUsageException`: `*.conflictingLowerBoundOptionsRejected`, `ReadEvents.conflictingUpperBoundOptionsRejected`, `*.duplicateLowerBoundOptionsRejected`, `ReadEvents.conflictingOrderOptionsRejected`, `ReadEvents.conflictingFromLatestEventOptionsRejected` (Schritt 5a) |
-| `query()`-Signatur, `EventQueryErrorHandler`/`EventQueryProcessingError` entfallen, nicht wandelbare Rows brechen ab | `EsdbClientIntegrationTest.Query.*DeserializationFailing`, `rowsBeforeNonConvertibleRowDelivered`, `malformedQueryReported`; `EsdbClientStreamingTest.queryAbortsOnNonConvertibleRow`; `JacksonMarshallerTest.RowHandling.*`; `EsdbClientConstructorTest` (neuer `query`-Aufruf) |
+| `query()`-Signatur, `EventQueryErrorHandler`/`EventQueryProcessingError` entfallen, nicht wandelbare Rows brechen ab | `EsdbClientIntegrationTest.Query.*DeserializationFailing`, `rowsBeforeNonConvertibleRowDelivered`, `malformedQueryReported`; `EsdbClientStreamingTest.queryAbortsOnNonConvertibleRow`; `JacksonMarshallerTest.RowHandling.*`; `EsdbClientTest` (neuer `query`-Aufruf) |
 | `ping()`/`authenticate()` werfen `ProtocolException` statt `HttpClientException(…, 200)` | `EsdbClientHealthTest.Ping.*Rejected`, `Authenticate.*Rejected` |
 | `health()` liefert bei 503 mit gültigem Report `Health(fail, checks)` | `EsdbClientHealthTest.HealthEndpoint.failingReportReturned`, `passingReportOn503ReturnedAsFail`, `failingReportOn200Returned`, `shutdownBodyMappedToServerException`, `invalidStatusOn503MappedToServerException`; `EsdbHealthIndicatorTest.esdbStatusProperlyMapped` (bestehend, `fail → DOWN` mit Checks), `unavailableHealthReportedAsDown` |
 | Wert von `EVENT_TYPE_API_TOKEN_VERIFIED` | `EsdbClientHealthTest.eventTypeConstants`, `Authenticate.tokenVerifiedAccepted`, `Authenticate.v1EventTypeRejected`, `EsdbClientIntegrationTest.authenticate` |
@@ -2994,7 +2995,7 @@ Für den Abschnitt „Release notes“ der PR-Beschreibung von #110 (E48, E57), 
 
 ## Verifikation
 - `./gradlew spotlessApply`
-- `./gradlew :esdb-client:test --tests '*ResponseItemProcessorTest' --tests '*JacksonMarshallerTest' --tests '*HttpRequestErrorHandlerTest' --tests '*EsdbClientHealthTest' --tests '*EsdbClientStreamingTest' --tests '*EsdbClientConstructorTest'` (ohne Container)
+- `./gradlew :esdb-client:test --tests '*ResponseItemProcessorTest' --tests '*JacksonMarshallerTest' --tests '*HttpRequestErrorHandlerTest' --tests '*EsdbClientHealthTest' --tests '*EsdbClientStreamingTest' --tests '*EsdbClientTest'` (ohne Container)
 - `./gradlew :esdb-client:test --tests '*EsdbClientIntegrationTest' --tests '*EsdbClientShutdownIntegrationTest'` (Docker)
 - `./gradlew :framework:test --tests '*ClientRequestErrorMapperTest' --tests '*EventRepositoryTest'`, `./gradlew :esdb-client-spring-boot-autoconfigure:test`
 - `./gradlew build` (inkl. Javadoc mit `isFailOnError`, NullAway für `main`)

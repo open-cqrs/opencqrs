@@ -19,7 +19,7 @@ Nach diesem Schritt:
 - `HttpRequestErrorHandler` wrappt eine `IllegalArgumentException` aus `HttpClient.send` in `ConfigurationException`, mit Cause (der Request hat den Builder schon passiert, die Header-Werte sind dort geprüft).
 - `ClientRequestErrorMapper` bildet `ConfigurationException` auf `NonTransientException` ab (E62): Eine Wiederholung ändert nichts an der Konfiguration.
 
-Der Konstruktor bleibt, wie er ist (E21, E60): Die URI-Prüfung aus Schritt 2 wirft weiter `IllegalArgumentException`, auch für ein anderes Schema als `http`/`https`. Sie garantiert, dass `HttpRequest.newBuilder(resolveRoute(…))` nie wirft (das JDK prüft dort nur Schema und Host, beides ist im Konstruktor geprüft). Diese Stelle bekommt daher kein `try`/`catch`, toter Code ohne Test wäre die Folge. `EsdbClientConstructorTest.invalidServerUriRejected` (Schritt 2, Fälle `ftp://…` und `file:///…`) hält die Garantie fest.
+Der Konstruktor bleibt, wie er ist (E21, E60): Die URI-Prüfung aus Schritt 2 wirft weiter `IllegalArgumentException`, auch für ein anderes Schema als `http`/`https`. Sie garantiert, dass `HttpRequest.newBuilder(resolveRoute(…))` nie wirft (das JDK prüft dort nur Schema und Host, beides ist im Konstruktor geprüft). Diese Stelle bekommt daher kein `try`/`catch`, toter Code ohne Test wäre die Folge. `EsdbClientTest.invalidServerUriRejected` (Schritt 2, Fälle `ftp://…` und `file:///…`) hält die Garantie fest.
 
 Das Token prüft der Konstruktor nicht: E3 nennt nur den URI, und die Prüfung beim Request reicht für L4. Mit Spring Boot startet die Anwendung daher auch mit einem unbrauchbaren Token. Der erste Request scheitert, der Health-Indicator meldet `DOWN` mit der Meldung `api token is not a valid HTTP header value` (ohne Token, `AbstractHealthIndicator` übernimmt nur die Meldung der äußeren Exception).
 
@@ -157,8 +157,8 @@ Nachricht (verbindlich für Schritt 8): `invalid client configuration`.
 
 ## Tests
 
-### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientConstructorTest.java` (geändert, angelegt in Schritt 2, geändert in Schritt 6)
-Nutzt den bestehenden Mock-Aufbau (`send` wirft `IOException`) und `operations()` aus Schritt 6. Klassen-Javadoc um „as well as the handling of an api token that is not a valid HTTP header value“ ergänzen.
+### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientTest.java` (geändert, angelegt in Schritt 2, geändert in Schritt 6)
+Nutzt den bestehenden Mock-Aufbau (`send` wirft `IOException`) und `operations()` aus Schritt 6. Das Klassen-Javadoc ist seit E64 allgemein gehalten und bleibt unverändert.
 
 | Test | Prüft |
 |---|---|
@@ -308,7 +308,7 @@ Ein Fall mehr in `specialErrorCases`. Der generische Test prüft seit Schritt 6 
 ## Abdeckung der Release Notes
 | Punkt | Test |
 |---|---|
-| `ConfigurationException` statt `IllegalArgumentException` beim Request, Token nicht in der Meldung | `EsdbClientConstructorTest.invalidApiTokenRejectedWithoutSending`, `HttpRequestErrorHandlerConfigurationTest.illegalArgumentFromSendWrapped` |
+| `ConfigurationException` statt `IllegalArgumentException` beim Request, Token nicht in der Meldung | `EsdbClientTest.invalidApiTokenRejectedWithoutSending`, `HttpRequestErrorHandlerConfigurationTest.illegalArgumentFromSendWrapped` |
 | `ConfigurationException` ist nicht transient | `ClientRequestErrorMapperTest.exceptionCaughtAndMapped` (Fall `ConfigurationException`) |
 
 ## Release Notes (Beitrag)
@@ -320,7 +320,7 @@ Unter „Behavior changes“ der PR-Beschreibung:
 
 ## Verifikation
 - `./gradlew spotlessCheck`
-- `./gradlew :esdb-client:test --tests '*EsdbClientConstructorTest' --tests '*HttpRequestErrorHandler*Test'`
+- `./gradlew :esdb-client:test --tests '*EsdbClientTest' --tests '*HttpRequestErrorHandler*Test'`
 - `./gradlew :framework:test --tests '*ClientRequestErrorMapperTest'`
 - `./gradlew build` gegen 1.3.0 (Docker nötig), grün bis auf die zeitabhängigen Assertions aus Schritt 1.
 - `grep -n 'HttpRequest.newBuilder' esdb-client/src/main/java/com/opencqrs/esdb/client/EsdbClient.java` ergibt genau einen Treffer (in `newRequest`).

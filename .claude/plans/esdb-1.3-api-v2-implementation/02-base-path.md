@@ -163,7 +163,9 @@ Keine Änderung in diesem Schritt. Hinweis für Schritt 8 siehe Offene Punkte.
 
 ## Tests
 
-### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientConstructorTest.java` (neu)
+> **Nach Review (E64):** `EsdbClientTest` statt `EsdbClientConstructorTest` (allgemeiner Unit-Test für `EsdbClient`). `invalidServerUriRejected` prüft per `@CsvSource` zusätzlich den Grund in der Meldung. Der Helfer ignoriert die Exception aus dem Mock (`catchThrowable`), statt ihren Typ zu prüfen; ein Kommentar am Mock erklärt den Aufbau. `routesResolvedBelowBasePath`/`routesResolvedBelowRoot` sind ersetzt durch `basePathKeptByAllOperations` (Pfad beginnt mit `/esdb/api/`, ohne die Routen zu wiederholen). Die Nested-Klasse `ServerUri` im Integrationstest und `esdbBaseUri()` entfallen. Tabellen und Codeblöcke unten zeigen den Stand vor dem Review.
+
+### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientTest.java` (neu)
 Reiner Unit-Test ohne Spring und Container, im Paket `com.opencqrs.esdb.client`. Der `HttpClient` ist ein Mock wie in `HttpRequestErrorHandlerInterruptionTest`. `send` wirft eine `IOException`, die Operation endet also mit `TransportException`. Danach wird der gesendete `HttpRequest` per `ArgumentCaptor` geprüft. Der Marshaller ist ein echter `JacksonMarshaller` mit frischem `JsonMapper`, damit die Request-Bodies gebaut werden können.
 
 | Methode | Setup | Erwartung |
@@ -211,7 +213,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Verifies validation and normalization of the server URI passed to {@link EsdbClient}, as well as the resolution of
  * all API routes relative to it. A mocked {@link HttpClient} captures the request instead of sending it.
  */
-public class EsdbClientConstructorTest {
+public class EsdbClientTest {
 
     private final HttpClient httpClient = mock(HttpClient.class);
     private final HttpClient.Builder httpClientBuilder = mock(HttpClient.Builder.class);
@@ -331,7 +333,7 @@ Hinweise:
 - Die Tests brauchen keine Mockito-Extension. `mock(EventQueryErrorHandler.class)` in der statischen `MethodSource` ist unkritisch, weil der Handler nie aufgerufen wird.
 
 ### `esdb-client/src/test/java/com/opencqrs/esdb/client/EsdbClientIntegrationTest.java` (geändert)
-Neue Nested-Klasse `ServerUri` gegen den echten Container. Sie zeigt, dass der Root-URI mit und ohne `/` funktioniert und dass ein Basispfad jetzt wirklich beim Server ankommt (404 statt bisher stillem Erfolg). Ein positiver Test mit Basispfad bräuchte einen Reverse Proxy, das deckt `EsdbClientConstructorTest` über den gesendeten URI ab.
+Neue Nested-Klasse `ServerUri` gegen den echten Container. Sie zeigt, dass der Root-URI mit und ohne `/` funktioniert und dass ein Basispfad jetzt wirklich beim Server ankommt (404 statt bisher stillem Erfolg). Ein positiver Test mit Basispfad bräuchte einen Reverse Proxy, das deckt `EsdbClientTest` über den gesendeten URI ab.
 
 | Methode | Setup | Erwartung |
 |---|---|---|
@@ -457,7 +459,7 @@ Unterabschnitte wie im PR-Gerüst aus Schritt 1:
 
 ## Verifikation
 - `./gradlew :esdb-client:spotlessApply` (Lizenz-Header 2026 in der neuen Datei, Palantir-Format), danach `./gradlew spotlessCheck`.
-- `./gradlew :esdb-client:test --tests 'com.opencqrs.esdb.client.EsdbClientConstructorTest'` (ohne Docker).
+- `./gradlew :esdb-client:test --tests 'com.opencqrs.esdb.client.EsdbClientTest'` (ohne Docker).
 - `./gradlew :esdb-client:test` (Docker, Testcontainer 1.3.0, inklusive `EsdbClientIntegrationTest$ServerUri`).
 - `./gradlew :esdb-client-spring-boot-autoconfigure:test --tests 'com.opencqrs.esdb.client.EsdbClientAutoConfigurationTest'` (ohne Docker).
 - `./gradlew :framework:test :framework-spring-boot-autoconfigure:test :esdb-client-spring-boot-autoconfigure:test`: Alle Clients dort nutzen `http://host:port` ohne Pfad (Autokonfiguration und `EventHandlingProcessorIntegrationTest:526`), das muss unverändert grün sein.

@@ -49,7 +49,7 @@ Legende: N = neu, Ä = geändert, E = entfernt. Zahlen = Schritte.
 | Datei | Art | Schritte |
 |---|---|---|
 | `EsdbClientIntegrationTest.java` | Ä | 1, 2, 3, 5a, 6, 9 |
-| `EsdbClientConstructorTest.java` | N, Ä | N 2, Ä 6 (Routen K9, `query`-Signatur), Ä 6a (ungültiges API-Token) |
+| `EsdbClientTest.java` | N, Ä | N 2, Ä 6 (Routen K9, `query`-Signatur), Ä 6a (ungültiges API-Token) |
 | `HttpRequestErrorHandlerTest.java` | Ä | 4, 6 |
 | `HttpRequestErrorHandlerLineHandlerTest.java` | N | 4 |
 | `HttpRequestErrorHandlerInterruptionTest.java` | Ä | 4 |
@@ -178,7 +178,7 @@ Regeln: `HeartbeatItem` → `true`. `ErrorItem` → `throw errorMapper.apply(ite
 ## Teststrategie (Überblick)
 | Ebene | Neu/angepasst | Schritte |
 |---|---|---|
-| Unit, ohne Container | `EsdbClientConstructorTest`, `EsdbClientAutoConfigurationTest`, `ErrorCodeTest`, `RequestProcessingExceptionTest`, `JacksonMarshallerTest`, `ResponseItemProcessorTest`, `EsdbClientHealthTest`, `EsdbClientStreamingTest`, `HttpRequestErrorHandlerTest`, `HttpRequestErrorHandlerLineHandlerTest`, `HttpRequestErrorHandlerInterruptionTest`, `HttpRequestErrorHandlerConfigurationTest`, `ClientRequestErrorMapperTest`, `CommandRouterTest`, `EventRepositoryTest`, `EsdbHealthIndicatorTest` | 2, 3, 4, 5, 5a, 6, 6a, 7, 9 |
+| Unit, ohne Container | `EsdbClientTest`, `EsdbClientAutoConfigurationTest`, `ErrorCodeTest`, `RequestProcessingExceptionTest`, `JacksonMarshallerTest`, `ResponseItemProcessorTest`, `EsdbClientHealthTest`, `EsdbClientStreamingTest`, `HttpRequestErrorHandlerTest`, `HttpRequestErrorHandlerLineHandlerTest`, `HttpRequestErrorHandlerInterruptionTest`, `HttpRequestErrorHandlerConfigurationTest`, `ClientRequestErrorMapperTest`, `CommandRouterTest`, `EventRepositoryTest`, `EsdbHealthIndicatorTest` | 2, 3, 4, 5, 5a, 6, 6a, 7, 9 |
 | Integration Client (Testcontainers 1.3.0) | `EsdbClientIntegrationTest` (Meldungstexte 1.3.0, Basispfad, `WAIT_FOR_EVENT`, Fehler-Items, Slot-Konflikt, Query-Abbruch, rekursive Preconditions), `EsdbClientShutdownIntegrationTest` | 1, 2, 3, 5a, 6, 9 |
 | Integration Framework | `CommandAndEventHandlingIntegrationTest` (Regressionstest B2, RECURSIVE-Konsistenzgrenze), `CommandRouterLruInMemoryCachingTest` | 7, 9 |
 
