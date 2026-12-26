@@ -40,8 +40,23 @@ public final class EsdbClient implements AutoCloseable {
     private final HttpClient httpClient;
     private final HttpRequestErrorHandler httpRequestErrorHandler;
 
+    /**
+     * Creates a client for the event store reachable at the given server URI.
+     *
+     * <p>The server URI may contain a base path, e.g. {@code https://example.com/esdb}, if the event store is reachable
+     * behind a reverse proxy. All API routes are resolved relative to that base path. A missing trailing {@code /} is
+     * added, so {@code https://example.com/esdb} and {@code https://example.com/esdb/} are equivalent.
+     *
+     * @param serverUri absolute {@code http} or {@code https} URI of the event store, with host and optional base path,
+     *     without query and fragment
+     * @param accessToken the API token used to authenticate against the event store
+     * @param marshaller the {@link Marshaller} used to serialize requests and deserialize responses
+     * @param httpClientBuilder the builder used to create the underlying {@link HttpClient}
+     * @throws IllegalArgumentException if {@code serverUri} is not absolute, is opaque, uses a scheme other than
+     *     {@code http} or {@code https}, has no host, or contains a query or fragment
+     */
     public EsdbClient(URI serverUri, String accessToken, Marshaller marshaller, HttpClient.Builder httpClientBuilder) {
-        this.serverUri = serverUri;
+        this.serverUri = normalizeServerUri(serverUri);
         this.accessToken = accessToken;
         this.marshaller = marshaller;
         this.httpClient = httpClientBuilder.build();
@@ -58,7 +73,7 @@ public final class EsdbClient implements AutoCloseable {
      */
     public void ping() throws ClientException {
         HttpRequest httpRequest =
-                HttpRequest.newBuilder(serverUri.resolve("/api/v1/ping")).GET().build();
+                HttpRequest.newBuilder(resolveRoute("api/v1/ping")).GET().build();
 
         var response = httpRequestErrorHandler.handle(httpRequest);
 
@@ -78,7 +93,7 @@ public final class EsdbClient implements AutoCloseable {
      *     {@link Marshaller}
      */
     public void authenticate() throws ClientException {
-        HttpRequest httpRequest = newJsonRequest("/api/v1/verify-api-token")
+        HttpRequest httpRequest = newJsonRequest("api/v1/verify-api-token")
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
 
@@ -100,7 +115,7 @@ public final class EsdbClient implements AutoCloseable {
      *     {@link Marshaller}
      */
     public Health health() throws ClientException {
-        HttpRequest httpRequest = newJsonRequest("/api/v1/health").GET().build();
+        HttpRequest httpRequest = newJsonRequest("api/v1/health").GET().build();
 
         var response = httpRequestErrorHandler.handle(httpRequest);
         return marshaller.fromHealthResponse(response);
@@ -122,7 +137,7 @@ public final class EsdbClient implements AutoCloseable {
      */
     public List<Event> write(List<EventCandidate> eventCandidates, List<Precondition> preconditions)
             throws ClientException {
-        HttpRequest httpRequest = newJsonRequest("/api/v1/write-events")
+        HttpRequest httpRequest = newJsonRequest("api/v1/write-events")
                 .POST(HttpRequest.BodyPublishers.ofString(
                         marshaller.toWriteEventsRequest(eventCandidates, preconditions)))
                 .build();
@@ -159,7 +174,7 @@ public final class EsdbClient implements AutoCloseable {
     public void observe(String subject, Set<Option> options, Consumer<Event> eventConsumer) throws ClientException {
         checkValidOptions(VALID_OBSERVE_OPTIONS, options);
 
-        readOrObserve("/api/v1/observe-events", subject, options, eventConsumer);
+        readOrObserve("api/v1/observe-events", subject, options, eventConsumer);
         throw new ClientException.TransportException("Event observation stopped unexpectedly");
     }
 
@@ -182,7 +197,7 @@ public final class EsdbClient implements AutoCloseable {
     public void read(String subject, Set<Option> options, Consumer<Event> eventConsumer) throws ClientException {
         checkValidOptions(VALID_READ_OPTIONS, options);
 
-        readOrObserve("/api/v1/read-events", subject, options, eventConsumer);
+        readOrObserve("api/v1/read-events", subject, options, eventConsumer);
     }
 
     /**
@@ -217,7 +232,7 @@ public final class EsdbClient implements AutoCloseable {
     public List<String> readSubjects(String baseSubject) throws ClientException {
         var subjects = new ArrayList<String>();
 
-        HttpRequest httpRequest = newJsonRequest("/api/v1/read-subjects")
+        HttpRequest httpRequest = newJsonRequest("api/v1/read-subjects")
                 .POST(HttpRequest.BodyPublishers.ofString(marshaller.toReadSubjectsRequest(baseSubject)))
                 .build();
 
@@ -247,7 +262,7 @@ public final class EsdbClient implements AutoCloseable {
      */
     public void query(EventQuery query, EventQueryRowHandler rowHandler, EventQueryErrorHandler errorHandler)
             throws ClientException {
-        var httpRequest = newJsonRequest("/api/v1/run-eventql-query")
+        var httpRequest = newJsonRequest("api/v1/run-eventql-query")
                 .POST(HttpRequest.BodyPublishers.ofString(marshaller.toQueryRequest(query.queryString())))
                 .build();
 
@@ -282,15 +297,51 @@ public final class EsdbClient implements AutoCloseable {
         }
     }
 
-    private HttpRequest.Builder newJsonRequest(String path) {
-        return HttpRequest.newBuilder(serverUri.resolve(path))
+    /**
+     * Validates the given server URI and normalizes its path to end with {@code /}, so that relative routes are
+     * resolved below the base path instead of replacing its last segment.
+     */
+    private static URI normalizeServerUri(URI serverUri) {
+        if (!serverUri.isAbsolute() || serverUri.isOpaque()) {
+            throw new IllegalArgumentException("server uri must be absolute and hierarchical: " + serverUri);
+        }
+        String scheme = serverUri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            throw new IllegalArgumentException("server uri must use http or https: " + serverUri);
+        }
+        if (serverUri.getHost() == null) {
+            throw new IllegalArgumentException("server uri must specify a host: " + serverUri);
+        }
+        if (serverUri.getRawQuery() != null) {
+            throw new IllegalArgumentException("server uri must not contain a query: " + serverUri);
+        }
+        if (serverUri.getRawFragment() != null) {
+            throw new IllegalArgumentException("server uri must not contain a fragment: " + serverUri);
+        }
+        if (serverUri.getRawPath().endsWith("/")) {
+            return serverUri;
+        }
+        return URI.create(serverUri + "/");
+    }
+
+    /**
+     * Resolves the given route relative to the normalized {@link #serverUri}.
+     *
+     * @param route a relative route without leading {@code /}, e.g. {@code api/v1/ping}
+     */
+    private URI resolveRoute(String route) {
+        return serverUri.resolve(route);
+    }
+
+    private HttpRequest.Builder newJsonRequest(String route) {
+        return HttpRequest.newBuilder(resolveRoute(route))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "application/json");
     }
 
-    private void readOrObserve(String path, String subject, Set<Option> options, Consumer<Event> eventConsumer)
+    private void readOrObserve(String route, String subject, Set<Option> options, Consumer<Event> eventConsumer)
             throws ClientException {
-        HttpRequest httpRequest = newJsonRequest(path)
+        HttpRequest httpRequest = newJsonRequest(route)
                 .POST(HttpRequest.BodyPublishers.ofString(marshaller.toReadOrObserveEventsRequest(subject, options)))
                 .build();
 
