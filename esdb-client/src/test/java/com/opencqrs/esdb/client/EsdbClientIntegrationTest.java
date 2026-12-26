@@ -143,7 +143,7 @@ public class EsdbClientIntegrationTest {
                             client.write(List.of(eventCandidate), List.of(new Precondition.SubjectIsPristine(subject))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of()))
@@ -214,7 +214,7 @@ public class EsdbClientIntegrationTest {
                                     subject, added.getFirst().id()))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of()))
@@ -298,7 +298,7 @@ public class EsdbClientIntegrationTest {
                             List.of(eventCandidate), List.of(new Precondition.SubjectIsPopulated(subject))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of())).as("no events written").isEmpty();
@@ -348,7 +348,7 @@ public class EsdbClientIntegrationTest {
                                             + subject + "' PROJECT INTO COUNT() > 0")))))
                     .isInstanceOfSatisfying(ClientException.HttpException.HttpClientException.class, e -> {
                         assertThat(e.getStatusCode()).isEqualTo(409);
-                        assertThat(e.getMessage()).contains("precondition failed");
+                        assertThat(e.getMessage()).contains("does not hold");
                     });
 
             assertThat(client.read(subject, Set.of())).as("no events written").isEmpty();

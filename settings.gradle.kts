@@ -7,7 +7,7 @@
 
 gradle.beforeProject {
     extensions.extraProperties["frameworkVersions"] = mapOf(
-        "esdb.version" to "1.2.0",
+        "esdb.version" to "1.3.0",
         "spring.boot.version" to "4.1.0",
     )
     extensions.extraProperties["memorySettings"] = mapOf(
